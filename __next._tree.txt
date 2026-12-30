@@ -1,0 +1,4 @@
+:HL["/briefready/_next/static/css/ad5cb12910c5db3c.css","style"]
+:HL["https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap","style"]
+1:[["children",{"s":"__PAGE__","h":160}]]
+0:{"b":"Q8cIshyWwRKcnOsS2KzCG","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
