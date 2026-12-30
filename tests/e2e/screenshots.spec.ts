@@ -45,7 +45,16 @@ test('capture product screenshots', async ({ browser }) => {
   await deadline.getByTestId('state-deadline-confirmed').click();
   await deadline.getByTestId('value-deadline').fill('20 April 2027');
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${SHOTS}/05-review-edited.png`, fullPage: true });
+  // Frame the edited cards so the sticky header sits at the top, outside the shot.
+  // The app uses smooth scrolling, so force an instant jump for a stable capture.
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="field-pages"]');
+    if (el) {
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 96, behavior: 'instant' });
+    }
+  });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${SHOTS}/05-review-edited.png` });
 
   await page.getByTestId('tab-checklist').click();
   await page.getByTestId('check-auto-deliverable').check();

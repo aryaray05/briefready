@@ -13,14 +13,14 @@ async function readClipboard(page: Page): Promise<string> {
 }
 
 async function openReviewFromExample(page: Page, exampleLabel: string) {
-  await page.goto('/');
+  await page.goto('./');
   await page.getByRole('button', { name: exampleLabel }).click();
   await page.getByTestId('analyze-button').click();
   await expect(page.getByTestId('review-workspace')).toBeVisible();
 }
 
 test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
 
   // Landing / paste screen
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Turn a vague client request');

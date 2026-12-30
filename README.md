@@ -6,12 +6,19 @@ Built for **CodePulse Hackathon Round 2 — The Build**.
 
 | | |
 | --- | --- |
-| **Live app (no sign-in)** | https://txlrme-ip-152-58-138-150-free.tunnelmole.net |
+| **Live app — stable link (no sign-in)** | **https://aryaray05.github.io/briefready/** |
+| **Full-stack server (temporary HTTPS tunnel)** | https://txlrme-ip-152-58-138-150-free.tunnelmole.net |
 | **Source code** | https://github.com/aryaray05/briefready |
 | **Round 2 project report (PDF)** | [`docs/BriefReady-Round2-Project-Report.pdf`](docs/BriefReady-Round2-Project-Report.pdf) |
 | **Team** | TechVanta — Arya Ray (AI Systems & Product Lead), Soumili Dey (Frontend & Backend Lead) |
 
-> The live app is a production build of this repository served from the project machine over a public HTTPS tunnel (no managed-hosting credentials were available in the build environment). If the tunnel is down, run `npm install && npm run build && npm run start` locally and open `http://localhost:3000` — every feature works with no environment variables.
+> **Two public links, same product.**
+> - The **GitHub Pages link** is the permanent, no-sign-in mirror. It is a static export of this same app (`gh-pages` branch) where the identical rules engine and Evidence Guard run locally in the browser. It is rules-only: no request leaves the page and the server-side AI adapter is not connected.
+> - The **tunnelmole link** is the Node production build of this repository, served from the project machine over a temporary public HTTPS tunnel. It exposes `POST /api/analyze` and `/api/health`, and is the link the API contract tests run against. It runs rules-only today because no Gemini key was available in the build environment.
+>
+> If either link is unavailable, run `npm install && npm run build && npm run start` and open `http://localhost:3000` — every feature works with no environment variables.
+
+Also in `docs/`: [Round 2 submission answers](docs/ROUND2-SUBMISSION.md) · [How the static mirror was built](docs/static-mirror.md) · [Round 2 project report (PDF)](docs/BriefReady-Round2-Project-Report.pdf).
 
 ![BriefReady review workspace](docs/screenshots/04-review-evidence-highlight.png)
 
@@ -76,7 +83,7 @@ No API key is required to use or evaluate the app.
 **Accessibility & responsiveness**
 - Semantic landmarks and headings, skip link, labelled controls, tablist with arrow/Home/End keys and `aria-selected`, live regions for status/toasts, visible focus rings, `aria-pressed` toggles, reduced-motion support, high-contrast dark palette.
 - Responsive from 390 px mobile to wide desktop; source panel becomes a full-width card above the review on small screens; mobile header keeps edit, new-request and copy-pack actions.
-- Self-hosted fallback-safe fonts (Inter + JetBrains Mono via Google Fonts with system fallbacks), metadata, Open Graph/Twitter tags and favicon.
+- Inter + JetBrains Mono loaded from Google Fonts with system fallbacks (the layout still works if the font request is blocked), plus metadata, Open Graph/Twitter tags and favicon.
 
 **Explicitly out of scope (as in the Round 1 plan)**
 - Accounts, file uploads, payments, CRM/email integrations, auto-sending messages and brief history. Nothing is stored on the server.
@@ -125,7 +132,9 @@ GEMINI_API_KEY=your_key_here
 GEMINI_MODEL=gemini-2.5-flash-lite
 ```
 
-For the public tunnel deployment tested here, the production deployment runs **rules-only** because no Gemini key was available in the build environment. The Gemini path is covered with mocked tests; add a key on any Node host to enable it.
+For the public links tested here, both deployments run **rules-only** because no Gemini key was available in the build environment. The Gemini path is covered with mocked tests; add a key on any Node host to enable it.
+
+The `gh-pages` branch holds the static mirror. It is built from the same source with `output: 'export'` and `basePath: '/briefready'`; the only code difference is that `handleAnalyze` calls the same `analyzeRequest()` locally instead of `POST /api/analyze`, and shows a banner explaining that AI extraction is not connected in the static mirror.
 
 ### Tests
 
@@ -133,7 +142,9 @@ For the public tunnel deployment tested here, the production deployment runs **r
 npm run lint         # tsc --noEmit
 npm test             # vitest run  (10 tests)
 npm run test:e2e     # Playwright against the local production build (needs Google Chrome)
-E2E_BASE_URL=https://your-deployment-url npm run test:e2e   # browser E2E against a live URL
+E2E_BASE_URL=https://your-deployment-url npm run test:e2e   # browser E2E against a live server URL
+# static mirror (no API route there, so skip the API contract test):
+E2E_BASE_URL=https://aryaray05.github.io/briefready/ npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts --grep-invert "API contract"
 ```
 
 Latest real results (30 Dec 2026):
@@ -145,7 +156,8 @@ Latest real results (30 Dec 2026):
 | Vitest | **10/10 tests pass** |
 | Labelled evaluation set (`reports/evaluation.json`) | **10 requests, 44/44 expected gaps turned into ranked questions (100%), top-3 order matches expectations for all 10** |
 | Playwright browser E2E — local production build | **5/5 pass** (4 functional + 1 screenshot capture), 27.4 s |
-| Playwright browser E2E — public HTTPS tunnel URL, fresh browser contexts | **4/4 functional tests pass**, 32.9 s |
+| Playwright browser E2E — full-stack server over public HTTPS tunnel, fresh browser contexts | **4/4 functional tests pass**, 32.9 s |
+| Playwright browser E2E — GitHub Pages mirror, fresh browser contexts | **3/3 functional tests pass** (core workflow, hedged request, mobile), 11.8 s |
 
 What the automated tests actually check:
 - **Evidence Guard oracle**: every piece of evidence is an exact span of the original request; nothing hedged, vague or without a real date/amount is ever `Confirmed`; unresolved fields carry no confirmed evidence.
@@ -154,6 +166,7 @@ What the automated tests actually check:
 - **Browser workflow**: example chip → analyze → evidence highlight → flag chips → label override/value edit/reset → checklist sync, tick and custom item → question order, edit and add → clipboard contents for brief/checklist/questions/pack → edit request/back → new request reset.
 - **API contract**: health check, 400s for short/long/wrong-type/malformed bodies, `no-store` header, verbatim evidence spans, `To be confirmed` placeholders.
 - **Mobile 390 px**: no horizontal overflow, quote highlighting, copy pack, checklist edit and header edit action.
+- **Same flows on both public links**: the GitHub Pages mirror passes the core workflow, hedged-request and mobile tests; the tunnel server additionally passes the API contract test.
 
 Not yet measured: the Round 1 target “4 of 5 testers finish without help” is a **usability target**, not a result — no moderated user test has been run yet. That remains open and is not claimed as achieved.
 
@@ -163,8 +176,8 @@ Not yet measured: the Round 1 target “4 of 5 testers finish without help” is
 - **UI components:** instead of generating shadcn/ui components via CLI, we wrote small accessible Tailwind primitives in `components/ui/` using `cva` — fewer dependencies and full control of the theme and keyboard behaviour.
 - **Two small additions during the build:** custom checklist items/questions, and an “Edit request” mode that keeps your current edits while you revise the wording and re-analyse.
 - **Gemini adapter:** implemented as a direct REST call with a strict JSON-only prompt and robust fallback reasons rather than via an SDK.
-- **Hosting:** the plan named Vercel-style server deployment. The code is ready for it (no database, one optional env var), but no managed-hosting account was available in the build environment, so the live link is the production build served through a public HTTPS tunnel from the build machine. If the tunnel URL is unavailable, the app runs locally with two commands.
-- **AI extraction not live-tested:** no Gemini API key was available, so the live link demonstrates the rules-only fallback; AI quote verification is verified through mocked unit tests only.
+- **Hosting:** the plan named Vercel-style server deployment. The code is ready for it (no database, one optional env var), but no managed-hosting account was available in the build environment. Instead there are two public links: a **permanent GitHub Pages mirror** (static export, analyzer runs in-browser, rules-only) and a **temporary HTTPS tunnel** to the Node production build on the build machine (real `/api/analyze` route). If the tunnel is down, the Pages mirror still works and the repo runs locally with two commands.
+- **AI extraction not live-tested:** no Gemini API key was available, so both public links demonstrate the rules-only path; AI quote verification is verified through mocked unit tests only.
 
 ## Three major improvements planned for Round 3
 

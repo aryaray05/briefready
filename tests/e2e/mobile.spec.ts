@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 test('mobile: paste, review, highlight, edit and copy without horizontal overflow', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
 
   // No horizontal scrolling on the landing screen
   const landingOverflow = await page.evaluate(
