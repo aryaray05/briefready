@@ -1,0 +1,370 @@
+{
+  "generatedAt": "2026-12-30T07:32:00.325Z",
+  "requests": 10,
+  "expectedGaps": 44,
+  "coveredGaps": 44,
+  "gapCoverage": 1,
+  "perRequest": [
+    {
+      "id": "bakery",
+      "title": "Bakery website",
+      "expectedGaps": [
+        "pages",
+        "features",
+        "style",
+        "deadline",
+        "budget",
+        "signoff",
+        "audience"
+      ],
+      "coveredGaps": [
+        "pages",
+        "features",
+        "style",
+        "deadline",
+        "budget",
+        "signoff",
+        "audience"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "deadline",
+        "pages",
+        "features",
+        "budget",
+        "signoff",
+        "audience",
+        "style"
+      ],
+      "top3": [
+        "deadline",
+        "pages",
+        "features"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 2,
+        "unclear": 3,
+        "missing": 4
+      }
+    },
+    {
+      "id": "hedged-payments",
+      "title": "Hedged payments",
+      "expectedGaps": [
+        "deliverable",
+        "pages",
+        "features",
+        "content",
+        "style",
+        "deadline",
+        "budget",
+        "signoff",
+        "audience"
+      ],
+      "coveredGaps": [
+        "deliverable",
+        "pages",
+        "features",
+        "content",
+        "style",
+        "deadline",
+        "budget",
+        "signoff",
+        "audience"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "deliverable",
+        "deadline",
+        "pages",
+        "features",
+        "budget",
+        "signoff",
+        "content",
+        "audience",
+        "style"
+      ],
+      "top3": [
+        "deliverable",
+        "deadline",
+        "pages"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 0,
+        "unclear": 2,
+        "missing": 7
+      }
+    },
+    {
+      "id": "clear-store",
+      "title": "Clear online store",
+      "expectedGaps": [
+        "style",
+        "audience"
+      ],
+      "coveredGaps": [
+        "style",
+        "audience"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "audience",
+        "style"
+      ],
+      "top3": [
+        "audience",
+        "style"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 7,
+        "unclear": 0,
+        "missing": 2
+      }
+    },
+    {
+      "id": "fitness-mvp",
+      "title": "Fitness app MVP",
+      "expectedGaps": [
+        "deliverable",
+        "pages",
+        "features",
+        "style",
+        "deadline",
+        "budget",
+        "signoff",
+        "audience"
+      ],
+      "coveredGaps": [
+        "deliverable",
+        "pages",
+        "features",
+        "style",
+        "deadline",
+        "budget",
+        "signoff",
+        "audience"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "deliverable",
+        "deadline",
+        "pages",
+        "features",
+        "budget",
+        "signoff",
+        "audience",
+        "style"
+      ],
+      "top3": [
+        "deliverable",
+        "deadline",
+        "pages"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 1,
+        "unclear": 5,
+        "missing": 3
+      }
+    },
+    {
+      "id": "restaurant",
+      "title": "Restaurant site with estimated budget",
+      "expectedGaps": [
+        "features",
+        "budget"
+      ],
+      "coveredGaps": [
+        "features",
+        "budget"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "features",
+        "budget"
+      ],
+      "top3": [
+        "features",
+        "budget"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 7,
+        "unclear": 2,
+        "missing": 0
+      }
+    },
+    {
+      "id": "conference",
+      "title": "Conference landing page",
+      "expectedGaps": [
+        "pages",
+        "style",
+        "deadline",
+        "budget",
+        "audience"
+      ],
+      "coveredGaps": [
+        "pages",
+        "style",
+        "deadline",
+        "budget",
+        "audience"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "pages",
+        "deadline",
+        "budget",
+        "audience",
+        "style"
+      ],
+      "top3": [
+        "pages",
+        "deadline",
+        "budget"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 4,
+        "unclear": 3,
+        "missing": 2
+      }
+    },
+    {
+      "id": "course",
+      "title": "Course website with vague style",
+      "expectedGaps": [
+        "style"
+      ],
+      "coveredGaps": [
+        "style"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "style"
+      ],
+      "top3": [
+        "style"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 8,
+        "unclear": 1,
+        "missing": 0
+      }
+    },
+    {
+      "id": "lawfirm",
+      "title": "Law firm site with exclusions",
+      "expectedGaps": [
+        "deliverable",
+        "features",
+        "content",
+        "style"
+      ],
+      "coveredGaps": [
+        "deliverable",
+        "features",
+        "content",
+        "style"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "features",
+        "deliverable",
+        "content",
+        "style"
+      ],
+      "top3": [
+        "features",
+        "deliverable",
+        "content"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 6,
+        "unclear": 2,
+        "missing": 1
+      }
+    },
+    {
+      "id": "salon",
+      "title": "Salon booking app, considered",
+      "expectedGaps": [
+        "deliverable",
+        "pages",
+        "features",
+        "style",
+        "deadline",
+        "budget"
+      ],
+      "coveredGaps": [
+        "deliverable",
+        "pages",
+        "features",
+        "style",
+        "deadline",
+        "budget"
+      ],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [
+        "deliverable",
+        "deadline",
+        "pages",
+        "features",
+        "budget",
+        "style"
+      ],
+      "top3": [
+        "deliverable",
+        "deadline",
+        "pages"
+      ],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 3,
+        "unclear": 5,
+        "missing": 1
+      }
+    },
+    {
+      "id": "fitness-clear",
+      "title": "Fully specified fitness app",
+      "expectedGaps": [],
+      "coveredGaps": [],
+      "missingGaps": [],
+      "coverage": 1,
+      "questionOrder": [],
+      "top3": [],
+      "top3Matches": true,
+      "engine": "rules-only",
+      "counts": {
+        "confirmed": 9,
+        "unclear": 0,
+        "missing": 0
+      }
+    }
+  ]
+}

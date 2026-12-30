@@ -1,0 +1,277 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  FileText,
+  Info,
+  ListChecks,
+  MessageCircleQuestion,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
+import { BriefTab } from '@/components/brief-tab';
+import { ChecklistTab } from '@/components/checklist-tab';
+import { QuestionsTab } from '@/components/questions-tab';
+import { SourcePanel, type ActiveRange } from '@/components/source-panel';
+import { STATE_DOT } from '@/components/ui/state-badge';
+import type {
+  AnalysisResult,
+  ChecklistItem,
+  Evidence,
+  FieldKey,
+  FieldState,
+  QuestionItem,
+} from '@/lib/types';
+import { cn } from '@/lib/utils';
+import {
+  STATE_LABEL,
+  countStates,
+  type CopyKind,
+  type EditableField,
+} from '@/lib/workspace';
+
+interface ReviewWorkspaceProps {
+  result: AnalysisResult;
+  fields: EditableField[];
+  checklist: ChecklistItem[];
+  questions: QuestionItem[];
+  onFieldValueChange: (key: FieldKey, value: string) => void;
+  onFieldStateChange: (key: FieldKey, state: FieldState) => void;
+  onFieldReset: (key: FieldKey) => void;
+  onChecklistChange: (items: ChecklistItem[]) => void;
+  onQuestionsChange: (items: QuestionItem[]) => void;
+  onCopy: (kind: CopyKind) => void;
+}
+
+type TabKey = 'brief' | 'checklist' | 'questions';
+const TAB_ORDER: TabKey[] = ['brief', 'checklist', 'questions'];
+
+export function ReviewWorkspace({
+  result,
+  fields,
+  checklist,
+  questions,
+  onFieldValueChange,
+  onFieldStateChange,
+  onFieldReset,
+  onChecklistChange,
+  onQuestionsChange,
+  onCopy,
+}: ReviewWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<TabKey>('brief');
+  const [activeRange, setActiveRange] = useState<ActiveRange | null>(null);
+  const sourceRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const counts = countStates(fields);
+  const doneCount = checklist.filter((item) => item.checked).length;
+
+  const tabs: { key: TabKey; label: string; icon: typeof FileText; pill: string }[] = [
+    { key: 'brief', label: 'Brief', icon: FileText, pill: String(fields.length) },
+    { key: 'checklist', label: 'Checklist', icon: ListChecks, pill: `${doneCount}/${checklist.length}` },
+    { key: 'questions', label: 'Questions', icon: MessageCircleQuestion, pill: String(questions.length) },
+  ];
+
+  const showEvidence = useCallback((evidence: Evidence) => {
+    setActiveRange({ key: evidence.id, start: evidence.start, end: evidence.end });
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
+      sourceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % TAB_ORDER.length;
+    if (event.key === 'ArrowLeft') next = (index - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = TAB_ORDER.length - 1;
+    const nextKey = TAB_ORDER[next];
+    setActiveTab(nextKey);
+    document.getElementById(`tab-${nextKey}`)?.focus();
+  };
+
+  return (
+    <main
+      data-testid="review-workspace"
+      className="mx-auto w-full max-w-[88rem] px-4 pb-20 pt-6 sm:px-6 sm:pt-8"
+    >
+      <section aria-label="Analysis summary" className="animate-fade-in">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">Review workspace</p>
+            <h1
+              ref={headingRef}
+              tabIndex={-1}
+              className="mt-1.5 text-2xl font-bold tracking-tight text-paper outline-none sm:text-3xl"
+            >
+              Your draft brief is ready to check.
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
+              Every line below shows its source. Click a quote to highlight it in the request, override any label,
+              then copy what you need.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2" aria-label="Field label counts">
+            {(['confirmed', 'unclear', 'missing'] as FieldState[]).map((state) => (
+              <span
+                key={state}
+                data-testid={`count-${state}`}
+                className="inline-flex items-center gap-2 rounded-xl border border-edge bg-card px-3 py-2 text-sm"
+              >
+                <span className={cn('h-2 w-2 rounded-full', STATE_DOT[state])} aria-hidden="true" />
+                <span className="font-bold tabular-nums text-paper">{counts[state]}</span>
+                <span className="text-muted">{STATE_LABEL[state]}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <EngineNote result={result} />
+        </div>
+
+        {result.fallbackReason && (
+          <div
+            role="status"
+            data-testid="fallback-banner"
+            className="mt-3 flex items-start gap-2.5 rounded-xl border border-accent/25 bg-accent/[0.06] px-4 py-3 text-sm leading-6 text-[#bae6fd]"
+          >
+            <Info className="mt-1 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <p>
+              <span className="font-semibold">Rules-only fallback.</span> {result.fallbackReason} Vague terms,
+              dates and all nine fields are still checked by the rules engine, and every line below shows its
+              source.
+            </p>
+          </div>
+        )}
+      </section>
+
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,0.84fr)_minmax(0,1.16fr)] xl:gap-8">
+        <SourcePanel
+          panelRef={sourceRef}
+          text={result.originalText}
+          flags={result.flaggedTerms}
+          active={activeRange}
+          onActivate={setActiveRange}
+        />
+
+        <section aria-label="Brief workspace" className="min-w-0">
+          <div
+            role="tablist"
+            aria-label="Review sections"
+            className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-edge bg-card/80 p-1.5"
+          >
+            {tabs.map((tab, index) => {
+              const selected = activeTab === tab.key;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.key}
+                  id={`tab-${tab.key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`panel-${tab.key}`}
+                  tabIndex={selected ? 0 : -1}
+                  data-testid={`tab-${tab.key}`}
+                  onClick={() => setActiveTab(tab.key)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={cn(
+                    'inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl px-2.5 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    selected
+                      ? 'bg-accent text-ink shadow-[0_8px_24px_-12px_rgba(56,189,248,0.8)]'
+                      : 'text-muted hover:bg-white/5 hover:text-paper'
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+                      selected ? 'bg-ink/15 text-ink' : 'bg-white/5 text-muted'
+                    )}
+                  >
+                    {tab.pill}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            id={`panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`tab-${activeTab}`}
+            className="mt-4 animate-fade-in"
+          >
+            {activeTab === 'brief' && (
+              <BriefTab
+                fields={fields}
+                activeKey={activeRange?.key ?? null}
+                onShowEvidence={showEvidence}
+                onValueChange={onFieldValueChange}
+                onStateChange={onFieldStateChange}
+                onReset={onFieldReset}
+                onCopy={() => onCopy('brief')}
+              />
+            )}
+            {activeTab === 'checklist' && (
+              <ChecklistTab items={checklist} onChange={onChecklistChange} onCopy={() => onCopy('checklist')} />
+            )}
+            {activeTab === 'questions' && (
+              <QuestionsTab items={questions} onChange={onQuestionsChange} onCopy={() => onCopy('questions')} />
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function EngineNote({ result }: { result: AnalysisResult }) {
+  const stats = result.stats;
+  const took = stats.tookMs < 1 ? '<1' : String(stats.tookMs);
+
+  if (result.engine === 'gemini+rules') {
+    const quoteWord = stats.modelItems === 1 ? 'quote' : 'quotes';
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm" data-testid="engine-note">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          Gemini + rules
+        </span>
+        <span className="text-xs leading-5 text-muted sm:text-sm">
+          AI proposed {stats.modelItems} {quoteWord} ·{' '}
+          <span className="text-[#6ee7b7]">{stats.verifiedQuotes} verified verbatim</span>
+          {stats.droppedQuotes > 0 && (
+            <>
+              {' '}
+              · <span className="text-[#fda4af]">{stats.droppedQuotes} dropped</span>
+            </>
+          )}{' '}
+          · every label decided in code
+        </span>
+      </div>
+    );
+  }
+
+  const matchWord = stats.ruleEvidence === 1 ? 'match' : 'matches';
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm" data-testid="engine-note">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-panel px-2.5 py-1 text-xs font-semibold text-paper/85">
+        <ShieldCheck className="h-3.5 w-3.5 text-good" aria-hidden="true" />
+        Rules-only engine
+      </span>
+      <span className="text-xs leading-5 text-muted sm:text-sm">
+        {stats.ruleEvidence} rule {matchWord} located in the source · quotes and labels checked in code in {took} ms
+      </span>
+    </div>
+  );
+}
