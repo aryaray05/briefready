@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
   FileText,
   Info,
   ListChecks,
@@ -26,6 +28,7 @@ import { cn } from '@/lib/utils';
 import {
   STATE_LABEL,
   countStates,
+  quoteVerdict,
   type CopyKind,
   type EditableField,
 } from '@/lib/workspace';
@@ -64,6 +67,8 @@ export function ReviewWorkspace({
 }: ReviewWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<TabKey>('brief');
   const [activeRange, setActiveRange] = useState<ActiveRange | null>(null);
+  // On phones the original request starts collapsed and opens when a quote is tapped.
+  const [sourceOpen, setSourceOpen] = useState(false);
   const sourceRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -72,6 +77,7 @@ export function ReviewWorkspace({
   }, []);
 
   const counts = countStates(fields);
+  const verdict = quoteVerdict(fields);
   const doneCount = checklist.filter((item) => item.checked).length;
 
   const tabs: { key: TabKey; label: string; icon: typeof FileText; pill: string }[] = [
@@ -82,8 +88,11 @@ export function ReviewWorkspace({
 
   const showEvidence = useCallback((evidence: Evidence) => {
     setActiveRange({ key: evidence.id, start: evidence.start, end: evidence.end });
+    setSourceOpen(true);
     if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
-      sourceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.requestAnimationFrame(() => {
+        sourceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     }
   }, []);
 
@@ -155,8 +164,51 @@ export function ReviewWorkspace({
             </p>
           </div>
         )}
+
+        {/* Verdict at the top: Ready to quote only when the five quote fields are all Confirmed. */}
+        <div
+          role="status"
+          data-testid="verdict"
+          data-ready={verdict.ready ? 'true' : 'false'}
+          className={cn(
+            'mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border px-4 py-3.5',
+            verdict.ready
+              ? 'border-good/40 bg-good/[0.08]'
+              : 'border-warn/35 bg-warn/[0.06]'
+          )}
+        >
+          {verdict.ready ? (
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-good" aria-hidden="true" />
+          ) : (
+            <AlertTriangle className="h-5 w-5 shrink-0 text-warn" aria-hidden="true" />
+          )}
+          <p
+            className={cn(
+              'text-base font-bold tracking-tight',
+              verdict.ready ? 'text-[#6ee7b7]' : 'text-[#fcd34d]'
+            )}
+            data-testid="verdict-title"
+          >
+            {verdict.ready ? 'Ready to quote' : 'Not ready to quote'}
+          </p>
+          {verdict.ready ? (
+            <p className="text-sm leading-6 text-muted" data-testid="verdict-detail">
+              Deliverable, Pages, Features, Deadline and Budget are all Confirmed.
+            </p>
+          ) : (
+            <p className="text-sm leading-6 text-muted" data-testid="verdict-detail">
+              Still open:{' '}
+              <span className="font-medium text-paper/90">
+                {verdict.openFields.map((field) => field.label).join(', ')}
+              </span>
+              .
+            </p>
+          )}
+        </div>
       </section>
 
+      {/* On phones the brief comes first and the original request sits below it; on desktop
+          the request stays on the left and the brief on the right. */}
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,0.84fr)_minmax(0,1.16fr)] xl:gap-8">
         <SourcePanel
           panelRef={sourceRef}
@@ -164,9 +216,12 @@ export function ReviewWorkspace({
           flags={result.flaggedTerms}
           active={activeRange}
           onActivate={setActiveRange}
+          collapsed={!sourceOpen}
+          onToggle={() => setSourceOpen((open) => !open)}
+          className="order-2 lg:order-1"
         />
 
-        <section aria-label="Brief workspace" className="min-w-0">
+        <section aria-label="Brief workspace" className="order-1 min-w-0 lg:order-2">
           <div
             role="tablist"
             aria-label="Review sections"
@@ -243,17 +298,16 @@ export function ReviewWorkspace({
 
 function EngineNote({ result }: { result: AnalysisResult }) {
   const stats = result.stats;
-  const took = stats.tookMs < 1 ? '<1' : String(stats.tookMs);
 
   if (result.engine === 'gemini+rules') {
     const quoteWord = stats.modelItems === 1 ? 'quote' : 'quotes';
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm" data-testid="engine-note">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted" data-testid="engine-note">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           Gemini + rules
         </span>
-        <span className="text-xs leading-5 text-muted sm:text-sm">
+        <span>
           AI proposed {stats.modelItems} {quoteWord} ·{' '}
           <span className="text-[#6ee7b7]">{stats.verifiedQuotes} verified verbatim</span>
           {stats.droppedQuotes > 0 && (
@@ -264,20 +318,18 @@ function EngineNote({ result }: { result: AnalysisResult }) {
           )}{' '}
           · every label decided in code
         </span>
-      </div>
+      </p>
     );
   }
 
-  const matchWord = stats.ruleEvidence === 1 ? 'match' : 'matches';
+  // Rules-only: one quiet line — no rule-match counts and no timings.
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm" data-testid="engine-note">
+    <div className="flex flex-wrap items-center gap-2 text-xs leading-5 text-muted" data-testid="engine-note">
       <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-panel px-2.5 py-1 text-xs font-semibold text-paper/85">
         <ShieldCheck className="h-3.5 w-3.5 text-good" aria-hidden="true" />
         Rules-only engine
       </span>
-      <span className="text-xs leading-5 text-muted sm:text-sm">
-        {stats.ruleEvidence} rule {matchWord} located in the source · quotes and labels checked in code in {took} ms
-      </span>
+      <span>quotes and labels checked in code</span>
     </div>
   );
 }

@@ -114,6 +114,28 @@ export function countStates(fields: Pick<BriefField, 'state'>[]): { confirmed: n
   };
 }
 
+/** The five fields that decide whether a quote can be prepared. */
+export const QUOTE_READY_KEYS: FieldKey[] = ['deliverable', 'pages', 'features', 'deadline', 'budget'];
+
+export interface QuoteVerdict {
+  ready: boolean;
+  /** The quote fields that are still Unclear or Missing, in brief order. */
+  openFields: EditableField[];
+}
+
+/**
+ * "Ready to quote" only when Deliverable, Pages, Features, Deadline and Budget
+ * are all Confirmed; otherwise "Not ready to quote" with the open field names.
+ */
+export function quoteVerdict(fields: EditableField[]): QuoteVerdict {
+  const openFields: EditableField[] = [];
+  for (const key of QUOTE_READY_KEYS) {
+    const field = fields.find((f) => f.key === key);
+    if (field && field.state !== 'confirmed') openFields.push(field);
+  }
+  return { ready: openFields.length === 0, openFields };
+}
+
 /* ------------------------------------------------------------------ */
 /* Checklist                                                           */
 /* ------------------------------------------------------------------ */

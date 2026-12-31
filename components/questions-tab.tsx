@@ -144,11 +144,7 @@ export function QuestionsTab({ items, onChange, onCopy }: QuestionsTabProps) {
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pl-10">
-                  <span className="text-[11px] text-muted">
-                    {question.score > 0
-                      ? `Impact score ${question.score} · ${question.impact}`
-                      : question.impact}
-                  </span>
+                  <span className="text-[11px] text-muted">{question.impact}</span>
                   <div className="flex items-center gap-1">
                     {question.edited && (
                       <Button

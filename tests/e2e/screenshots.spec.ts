@@ -27,7 +27,8 @@ test('capture product screenshots', async ({ browser }) => {
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${SHOTS}/03-review-brief.png` });
 
-  // Highlight a hedged quote in the source panel
+  // Highlight a hedged quote in the source panel (compact field rows open first)
+  await page.getByTestId('toggle-features').click();
   await page.locator('[data-testid^="evidence-features"]').first().click();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -38,10 +39,12 @@ test('capture product screenshots', async ({ browser }) => {
   // Make a couple of edits to show "Edited by you" + synced checklist
   const pages = page.getByTestId('field-pages');
   await pages.scrollIntoViewIfNeeded();
+  await pages.getByTestId('toggle-pages').click();
   await pages.getByTestId('state-pages-confirmed').click();
   await pages.getByTestId('value-pages').fill('5 pages: Home, Menu, About, Contact, Order online');
   const deadline = page.getByTestId('field-deadline');
   await deadline.scrollIntoViewIfNeeded();
+  await deadline.getByTestId('toggle-deadline').click();
   await deadline.getByTestId('state-deadline-confirmed').click();
   await deadline.getByTestId('value-deadline').fill('20 April 2027');
   await page.waitForTimeout(300);

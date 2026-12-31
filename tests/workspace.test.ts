@@ -16,6 +16,7 @@ import {
   initChecklist,
   initQuestionState,
   isFieldEdited,
+  quoteVerdict,
   resetField,
   syncChecklist,
   syncQuestions,
@@ -643,5 +644,75 @@ describe('Task 6 — Deliverables checklist', () => {
     });
     expect(pack).toContain('2. DELIVERABLES CHECKLIST');
     expect(pack).not.toContain('2. DELIVERY CHECKLIST');
+  });
+});
+
+describe('Task 7 — quote verdict', () => {
+  it('Bakery is Not ready to quote and names exactly the open quote fields', () => {
+    const { fields } = setup();
+    const verdict = quoteVerdict(fields);
+    expect(verdict.ready).toBe(false);
+    expect(verdict.openFields.map((f) => f.key)).toEqual(['pages', 'features', 'deadline', 'budget']);
+    expect(verdict.openFields.map((f) => f.label)).toEqual([
+      'Pages & scope',
+      'Features',
+      'Deadline',
+      'Budget',
+    ]);
+  });
+
+  it('Clear store is Ready to quote (Deliverable, Pages, Features, Deadline, Budget all Confirmed)', () => {
+    const res = analyzeRequest(CLEAR_STORE, { now: TEST_NOW });
+    const verdict = quoteVerdict(toEditableFields(res.fields));
+    expect(verdict.ready).toBe(true);
+    expect(verdict.openFields).toEqual([]);
+  });
+
+  it('style, content, sign-off and audience never block the verdict', () => {
+    const res = analyzeRequest(CLEAR_STORE, { now: TEST_NOW });
+    const fields = toEditableFields(res.fields);
+    const withOnlyNonQuoteOpen = fields.map((f) =>
+      ['style', 'content', 'signoff', 'audience'].includes(f.key) ? editFieldState(f, 'missing') : f
+    );
+    const verdict = quoteVerdict(withOnlyNonQuoteOpen);
+    expect(verdict.ready).toBe(true);
+    expect(verdict.openFields).toEqual([]);
+  });
+
+  it('Hedged payments names all five open quote fields and turns Ready only when every one is Confirmed', () => {
+    const res = analyzeRequest(HEDGED_PAYMENTS, { now: TEST_NOW });
+    const fields = toEditableFields(res.fields);
+    expect(quoteVerdict(fields).ready).toBe(false);
+    expect(quoteVerdict(fields).openFields.map((f) => f.label)).toEqual([
+      'Deliverable',
+      'Pages & scope',
+      'Features',
+      'Deadline',
+      'Budget',
+    ]);
+
+    const answers: Partial<Record<FieldKey, string>> = {
+      deliverable: 'Website',
+      pages: '5 pages',
+      features: 'Online payments, Blog, Contact form',
+      deadline: '20 April 2027',
+      budget: '₹50,000',
+    };
+    let next = fields;
+    for (const [key, value] of Object.entries(answers) as [FieldKey, string][]) {
+      expect(quoteVerdict(next).ready).toBe(false);
+      next = next.map((f) =>
+        f.key === key ? confirmField(editFieldDraft(editFieldState(f, 'unclear'), value)) : f
+      );
+    }
+    const verdict = quoteVerdict(next);
+    expect(verdict.ready).toBe(true);
+    expect(verdict.openFields).toEqual([]);
+
+    // Reopening any one of the five fields flips the verdict back and names it.
+    const reopened = next.map((f) => (f.key === 'budget' ? editFieldState(f, 'unclear') : f));
+    const back = quoteVerdict(reopened);
+    expect(back.ready).toBe(false);
+    expect(back.openFields.map((f) => f.label)).toEqual(['Budget']);
   });
 });

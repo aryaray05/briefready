@@ -21,6 +21,15 @@ async function openReviewFromExample(page: Page, exampleLabel: string) {
   await expect(page.getByTestId('review-workspace')).toBeVisible();
 }
 
+/** Compact field rows start closed; open one to reach its value editor, quotes and label buttons. */
+async function openField(page: Page, key: string) {
+  const toggle = page.getByTestId(`toggle-${key}`);
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page }) => {
   await page.goto('./');
 
@@ -44,7 +53,19 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   // Review workspace appears
   await expect(page.getByTestId('review-workspace')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your draft brief is ready to check.');
-  await expect(page.getByTestId('engine-note')).toContainText('Rules-only engine');
+  // Task 7: the Rules-only note is one quiet line — no rule-match count, no milliseconds.
+  const engineNote = page.getByTestId('engine-note');
+  await expect(engineNote).toContainText('Rules-only engine');
+  await expect(engineNote).not.toContainText(/rule match|\bms\b/i);
+
+  // Task 7: verdict at the top — Bakery is Not ready to quote, with the open quote fields named.
+  const verdict = page.getByTestId('verdict');
+  await expect(verdict).toHaveAttribute('data-ready', 'false');
+  await expect(page.getByTestId('verdict-title')).toHaveText('Not ready to quote');
+  await expect(page.getByTestId('verdict-detail')).toContainText(
+    'Pages & scope, Features, Deadline, Budget'
+  );
+  await expect(page.getByTestId('verdict-detail')).not.toContainText('Deliverable');
 
   // Original request is shown read-only beside the review, with flagged wording
   const source = page.locator('#source-panel');
@@ -64,12 +85,23 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   const features = page.getByTestId('field-features');
   const deadline = page.getByTestId('field-deadline');
 
+  // Task 7: compact rows show name, value and label at a glance; details are closed until opened.
+  await expect(deliverable.getByTestId('summary-value-deliverable')).toHaveText('Website');
+  await expect(pages.getByTestId('summary-value-pages')).toHaveText('To be confirmed');
+  await expect(features.getByTestId('summary-value-features')).toHaveText('To be confirmed');
   await expect(deliverable).toContainText('Confirmed');
   await expect(pages).toContainText('Missing');
-  await expect(pages.getByTestId('value-pages')).toHaveText('To be confirmed');
+  await expect(pages.getByTestId('value-pages')).toBeHidden();
   await expect(features).toContainText('Unclear');
-  await expect(features.getByTestId('value-features')).toHaveText('To be confirmed');
   await expect(deadline).toContainText('Unclear');
+  await expect(pages.getByTestId('toggle-pages')).toHaveAttribute('aria-expanded', 'false');
+
+  // Opening a row reveals the placeholder, draft input, reason, quotes and label buttons.
+  await openField(page, 'features');
+  await expect(features.getByTestId('value-features')).toHaveText('To be confirmed');
+  await expect(features.getByTestId('why-features')).toBeVisible();
+  await expect(features.getByTestId('why-features')).toContainText('Why:');
+  await expect(features.getByTestId('state-features-confirmed')).toBeVisible();
 
   // Selecting evidence highlights the quote in the read-only source
   const hedgedEvidence = features.locator('[data-testid^="evidence-features"]').first();
@@ -84,6 +116,7 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(source.locator('[data-active-mark="true"]')).toContainText('ASAP');
 
   // Missing field shows a draft input + Confirm button. Typing applies nothing until Confirm.
+  await openField(page, 'pages');
   const pagesDraft = pages.getByTestId('draft-pages');
   const pagesConfirm = pages.getByTestId('confirm-pages');
   await expect(pagesDraft).toBeVisible();
@@ -98,10 +131,17 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(pages.getByTestId('state-pages-confirmed')).toHaveAttribute('aria-pressed', 'true');
   const pagesValue = pages.getByTestId('value-pages');
   await expect(pagesValue).toHaveValue('5 pages: Home, Menu, About, Contact, Order online');
+  await expect(pages.getByTestId('summary-value-pages')).toHaveText(
+    '5 pages: Home, Menu, About, Contact, Order online'
+  );
   await expect(pages.getByTestId('edited-pages')).toBeVisible();
   await expect(pages).toContainText('Edited by you');
   await expect(page.getByTestId('count-confirmed')).toContainText('3');
   await expect(page.getByTestId('count-missing')).toContainText('3');
+  // Verdict stays Not ready and drops Pages & scope from the open list.
+  await expect(page.getByTestId('verdict-title')).toHaveText('Not ready to quote');
+  await expect(page.getByTestId('verdict-detail')).toContainText('Features, Deadline, Budget');
+  await expect(page.getByTestId('verdict-detail')).not.toContainText('Pages & scope');
 
   // Changing a label never erases typed text: type a draft on Unclear Features, switch
   // labels, then confirm — the typed wording survives and is applied. Reset restores the
@@ -124,6 +164,7 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(featuresDraft).toHaveValue('');
 
   // Confirm the deadline explicitly (it was only "ASAP") via its draft input + Confirm button
+  await openField(page, 'deadline');
   await deadline.getByTestId('draft-deadline').fill('20 April 2027');
   await deadline.getByTestId('confirm-deadline').click();
   await expect(deadline.getByTestId('value-deadline')).toHaveValue('20 April 2027');
@@ -188,6 +229,8 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(questionItems.nth(3)).not.toContainText('Ask first');
   await expect(questionItems.filter({ hasText: 'Pages & scope' })).toHaveCount(0);
   await expect(questionItems.filter({ hasText: 'Deadline' })).toHaveCount(0);
+  // Task 7: no "Impact score" anywhere in the Questions tab.
+  await expect(page.locator('#panel-questions')).not.toContainText('Impact score');
 
   // Edit the top question
   const firstQuestion = questionItems.nth(0).locator('textarea');
@@ -280,7 +323,7 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await page.getByRole('button', { name: 'Back to my review' }).click();
   await expect(page.getByTestId('review-workspace')).toBeVisible();
   await expect(page.getByTestId('field-pages')).toContainText('Confirmed');
-  await expect(page.getByTestId('field-pages').getByTestId('value-pages')).toHaveValue(
+  await expect(page.getByTestId('field-pages').getByTestId('summary-value-pages')).toHaveText(
     '5 pages: Home, Menu, About, Contact, Order online'
   );
   await page.getByTestId('tab-questions').click();
@@ -301,6 +344,12 @@ test('hedged request: nothing hedged is ever shown as Confirmed', async ({ page 
   await expect(page.getByTestId('count-confirmed')).toContainText('0');
   await expect(page.getByTestId('count-unclear')).toContainText('2');
   await expect(page.getByTestId('count-missing')).toContainText('7');
+
+  // Task 7: verdict names all five quote fields when nothing is Confirmed.
+  await expect(page.getByTestId('verdict-title')).toHaveText('Not ready to quote');
+  await expect(page.getByTestId('verdict-detail')).toContainText(
+    'Deliverable, Pages & scope, Features, Deadline, Budget'
+  );
 
   // No field is Confirmed, and there is no confirmed evidence anywhere
   await expect(page.getByTestId('field-deliverable')).toContainText('Missing');
@@ -328,6 +377,57 @@ test('hedged request: nothing hedged is ever shown as Confirmed', async ({ page 
   await expect(items.nth(2)).toContainText('Pages & scope');
   await expect(items.nth(0)).toContainText('Ask first');
   await expect(items.nth(3)).not.toContainText('Ask first');
+});
+
+test('verdict: Not ready to quote turns Ready to quote once all five quote fields are Confirmed', async ({
+  page,
+}) => {
+  await openReviewFromExample(page, 'Hedged payments');
+
+  const verdict = page.getByTestId('verdict');
+  await expect(verdict).toHaveAttribute('data-ready', 'false');
+  await expect(page.getByTestId('verdict-title')).toHaveText('Not ready to quote');
+  await expect(page.getByTestId('verdict-detail')).toContainText(
+    'Deliverable, Pages & scope, Features, Deadline, Budget'
+  );
+  // One-line Rules-only note: no rule-match count and no milliseconds.
+  await expect(page.getByTestId('engine-note')).not.toContainText(/rule match|\bms\b/i);
+
+  // Compact rows: name, value, label; details closed.
+  const deliverable = page.getByTestId('field-deliverable');
+  await expect(deliverable.getByTestId('summary-value-deliverable')).toHaveText('To be confirmed');
+  await expect(deliverable.getByTestId('toggle-deliverable')).toContainText('Deliverable');
+  await expect(deliverable.getByTestId('toggle-deliverable')).toContainText('Missing');
+  await expect(deliverable.getByTestId('why-deliverable')).toBeHidden();
+  await openField(page, 'deliverable');
+  await expect(deliverable.getByTestId('why-deliverable')).toBeVisible();
+  await expect(deliverable.getByTestId('state-deliverable-confirmed')).toBeVisible();
+
+  const answers: [string, string][] = [
+    ['deliverable', 'Website'],
+    ['pages', '5 pages'],
+    ['features', 'Online payments, Blog, Contact form'],
+    ['deadline', '20 April 2027'],
+    ['budget', '₹50,000'],
+  ];
+  for (const [key, value] of answers) {
+    await openField(page, key);
+    await page.getByTestId(`draft-${key}`).fill(value);
+    await page.getByTestId(`confirm-${key}`).click();
+    await expect(page.getByTestId(`state-${key}-confirmed`)).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  await expect(verdict).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByTestId('verdict-title')).toHaveText('Ready to quote');
+  await expect(page.getByTestId('verdict-detail')).toContainText(
+    'Deliverable, Pages, Features, Deadline and Budget are all Confirmed'
+  );
+
+  // Reopening Budget flips the verdict back and names only Budget.
+  await page.getByTestId('state-budget-unclear').click();
+  await expect(verdict).toHaveAttribute('data-ready', 'false');
+  await expect(page.getByTestId('verdict-title')).toHaveText('Not ready to quote');
+  await expect(page.getByTestId('verdict-detail')).toContainText('Still open: Budget');
 });
 
 test('API contract: validation, no-store headers, verbatim quotes only', async ({ request }) => {
