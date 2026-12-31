@@ -13,7 +13,14 @@ import {
 import { PasteScreen } from '@/components/paste-screen';
 import { ReviewWorkspace } from '@/components/review-workspace';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '@/lib/constants';
+import {
+  clearPersistedState,
+  isReviewEdited,
+  loadPersistedState,
+  savePersistedState,
+} from '@/lib/storage';
 import type {
   AnalysisResult,
   ChecklistItem,
@@ -47,6 +54,9 @@ import {
 
 type Phase = 'input' | 'analyzing' | 'review';
 
+/** Which action is waiting for the user to confirm replacing an edited review. */
+type PendingReplace = 'new' | 'analyze';
+
 interface WorkspaceState extends QuestionSyncState {
   fields: EditableField[];
   checklist: ChecklistItem[];
@@ -79,6 +89,9 @@ export function BriefReadyApp() {
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [focusTick, setFocusTick] = useState(0);
+  // Saved request/review are read after mount (never during server rendering).
+  const [hydrated, setHydrated] = useState(false);
+  const [pendingReplace, setPendingReplace] = useState<PendingReplace | null>(null);
 
   const inFlightRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,13 +102,35 @@ export function BriefReadyApp() {
     };
   }, []);
 
+  // Restore the request and review saved in this browser (if any).
+  useEffect(() => {
+    const saved = loadPersistedState();
+    if (saved) {
+      setText(saved.text || (saved.result ? saved.result.originalText : ''));
+      if (saved.result && saved.workspace) {
+        setResult(saved.result);
+        setWorkspace(saved.workspace);
+        setPhase('review');
+      }
+    }
+    setHydrated(true);
+  }, []);
+
+  // Save the request and review in this browser whenever they change (after restore).
+  useEffect(() => {
+    if (!hydrated) return;
+    savePersistedState({ version: 1, text, result, workspace });
+  }, [hydrated, text, result, workspace]);
+
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'success') => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ id: Date.now(), message, tone });
     toastTimerRef.current = setTimeout(() => setToast(null), 2800);
   }, []);
 
-  const handleAnalyze = useCallback(async () => {
+  const hasEditedReview = Boolean(result && workspace && isReviewEdited(result, workspace));
+
+  const runAnalyze = useCallback(async () => {
     if (inFlightRef.current) return;
 
     const trimmed = text.trim();
@@ -168,6 +203,26 @@ export function BriefReadyApp() {
       inFlightRef.current = false;
     }
   }, [text]);
+
+  /** Re-analyzing replaces any existing review; ask first when it has edits. */
+  const handleAnalyze = useCallback(() => {
+    if (inFlightRef.current) return;
+
+    const trimmed = text.trim();
+    if (trimmed.length < MIN_REQUEST_CHARS) {
+      setError(`Paste a little more detail — at least ${MIN_REQUEST_CHARS} characters.`);
+      return;
+    }
+    if (text.length > MAX_REQUEST_CHARS) {
+      setError(`Requests are limited to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters.`);
+      return;
+    }
+    if (hasEditedReview) {
+      setPendingReplace('analyze');
+      return;
+    }
+    void runAnalyze();
+  }, [text, hasEditedReview, runAnalyze]);
 
   const applyField = useCallback(
     (key: FieldKey, updater: (field: EditableField) => EditableField) => {
@@ -268,15 +323,38 @@ export function BriefReadyApp() {
     window.scrollTo({ top: 0 });
   }, [result, workspace]);
 
-  const handleNewRequest = useCallback(() => {
+  const clearToNewRequest = useCallback(() => {
+    setPendingReplace(null);
     setPhase('input');
     setText('');
     setError(null);
     setResult(null);
     setWorkspace(null);
     setFocusTick((tick) => tick + 1);
+    clearPersistedState();
     window.scrollTo({ top: 0 });
   }, []);
+
+  /** New request discards the review; ask first when it has edits. */
+  const handleNewRequest = useCallback(() => {
+    if (hasEditedReview) {
+      setPendingReplace('new');
+      return;
+    }
+    clearToNewRequest();
+  }, [hasEditedReview, clearToNewRequest]);
+
+  const handleConfirmReplace = useCallback(() => {
+    const action = pendingReplace;
+    setPendingReplace(null);
+    if (action === 'new') {
+      clearToNewRequest();
+    } else if (action === 'analyze') {
+      void runAnalyze();
+    }
+  }, [pendingReplace, clearToNewRequest, runAnalyze]);
+
+  const handleCancelReplace = useCallback(() => setPendingReplace(null), []);
 
   const hasExistingReview = Boolean(result && workspace);
   const canReturnToReview = Boolean(hasExistingReview && result && text.trim() === result.originalText);
@@ -362,8 +440,11 @@ export function BriefReadyApp() {
                   How it works
                 </a>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-card/70 px-3 py-1.5 text-xs text-muted">
-                  <Lock className="h-3 w-3 text-good" aria-hidden="true" />
-                  No sign-in · nothing stored
+                  <Lock className="h-3 w-3 shrink-0 text-good" aria-hidden="true" />
+                  <span>
+                    <span className="hidden sm:inline">No sign-in · </span>
+                    saved only in this browser
+                  </span>
                 </span>
               </>
             )}
@@ -404,6 +485,21 @@ export function BriefReadyApp() {
           hasExistingReview={hasExistingReview}
           canReturnToReview={canReturnToReview}
           onReturnToReview={handleReturnToReview}
+        />
+      )}
+
+      {pendingReplace && (
+        <ConfirmDialog
+          title={pendingReplace === 'new' ? 'Start a new request?' : 'Replace your edited review?'}
+          body={
+            pendingReplace === 'new'
+              ? 'Your current review has edits saved only in this browser. Starting a new request will discard them.'
+              : 'Analyzing again replaces the edits in your current review. Copy anything you need before continuing.'
+          }
+          confirmLabel={pendingReplace === 'new' ? 'Discard and start new' : 'Replace and analyze'}
+          cancelLabel="Keep my review"
+          onConfirm={handleConfirmReplace}
+          onCancel={handleCancelReplace}
         />
       )}
 

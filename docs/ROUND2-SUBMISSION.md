@@ -128,7 +128,7 @@ E2E_BASE_URL=https://aryaray05.github.io/briefready/ npx playwright test tests/e
 
 ## 5. Changes from the Round 1 plan (honest)
 
-**Stayed the same:** Next.js + TypeScript + Tailwind; optional Gemini structured quote extraction; deterministic rules fallback; nine fields; Confirmed / Unclear / Missing with source quotes; unresolved = “To be confirmed”; read-only source mirror; Evidence Guard; ranked questions; editable checklist and questions; copy hand-off; no sign-in, no database, no storage; out-of-scope list unchanged.
+**Stayed the same:** Next.js + TypeScript + Tailwind; optional Gemini structured quote extraction; deterministic rules fallback; nine fields; Confirmed / Unclear / Missing with source quotes; unresolved = “To be confirmed”; read-only source mirror; Evidence Guard; ranked questions; editable checklist and questions; copy hand-off; no sign-in, no database, request and review saved only in this browser (`localStorage`); out-of-scope list unchanged.
 
 **Changed or adapted:**
 

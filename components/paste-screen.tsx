@@ -29,7 +29,7 @@ interface PasteScreenProps {
   error: string | null;
   /** Incremented by the parent when returning to this screen so the textarea gets focus. */
   focusTick: number;
-  /** True when an earlier review exists in memory (the user came back to edit the request). */
+  /** True when an earlier review exists in this browser (the user came back to edit the request). */
   hasExistingReview: boolean;
   /** True when the textarea still matches the reviewed request. */
   canReturnToReview: boolean;
@@ -152,8 +152,8 @@ export function PasteScreen({
                     Paste the client request
                   </label>
                   <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    No sign-in · not stored
+                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    No sign-in · saved only in this browser
                   </span>
                 </div>
 
@@ -182,8 +182,8 @@ export function PasteScreen({
                       ? `Add at least ${MIN_REQUEST_CHARS} characters to continue.`
                       : hasExistingReview
                         ? canReturnToReview
-                          ? 'Re-analyzing replaces your current edits. You can also go back to your review.'
-                          : 'Your text changed — analyzing again starts a fresh review and replaces earlier edits.'
+                          ? 'Re-analyzing replaces your review — we ask first if it has edits. You can also go back to your review.'
+                          : 'Your text changed — analyzing again starts a fresh review (we ask first if your review has edits).'
                         : 'Paste the raw email or message — typos, hedges and all.'}
                   </p>
                   <p
@@ -262,10 +262,11 @@ export function PasteScreen({
               <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-edge/80 bg-panel/50 px-3.5 py-3 text-xs leading-5 text-muted">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
                 <p>
-                  <span className="font-medium text-paper/85">What happens to my text?</span> It is analyzed in
-                  memory and never stored. If the server has an AI key configured, the text is sent to Google&apos;s
-                  Gemini API for quote extraction only — every quote is verified in code and every label is decided
-                  in code. Without a key, a deterministic rules engine handles it.
+                  <span className="font-medium text-paper/85">What happens to my text?</span> It is saved only in
+                  this browser so you can come back to it after a reload, and sent to the server for analysis. If
+                  the server has an AI key configured, the text is sent to Google&apos;s Gemini API for quote
+                  extraction only — every quote is verified in code and every label is decided in code. Without a
+                  key, a deterministic rules engine handles it.
                 </p>
               </div>
             </>
@@ -297,7 +298,7 @@ function AnalyzingState() {
         <Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />
       </div>
       <p className="mt-5 text-lg font-semibold text-paper">Inspecting the request…</p>
-      <p className="mt-1 text-sm text-muted">No account. Nothing saved. Just the evidence.</p>
+      <p className="mt-1 text-sm text-muted">No account · saved only in this browser. Just the evidence.</p>
       <ol className="mx-auto mt-6 w-full max-w-xs space-y-2.5 text-left text-sm text-paper/85">
         {steps.map((step, index) => (
           <li

@@ -570,6 +570,35 @@ export function buildHandoffPack(input: HandoffPackInput): string {
   ].join('\n');
 }
 
+const FIELD_STATES = new Set<string>(['confirmed', 'unclear', 'missing']);
+const EVIDENCE_STATES = new Set<string>(['confirmed', 'unclear']);
+const VALID_FIELD_KEYS = new Set<string>(FIELD_KEYS);
+
+/** Structural guard for one brief field (used for API responses and saved reviews). */
+export function isBriefField(raw: unknown): raw is BriefField {
+  if (!raw || typeof raw !== 'object') return false;
+  const f = raw as Record<string, unknown>;
+  if (typeof f.key !== 'string' || !VALID_FIELD_KEYS.has(f.key)) return false;
+  if (typeof f.label !== 'string' || typeof f.hint !== 'string' || typeof f.impact !== 'string') return false;
+  if (typeof f.weight !== 'number' || typeof f.state !== 'string' || !FIELD_STATES.has(f.state)) return false;
+  if (typeof f.value !== 'string' || typeof f.why !== 'string' || typeof f.question !== 'string') return false;
+  if (typeof f.defaultQuestion !== 'string') return false;
+  if (typeof f.questionScore !== 'number' || typeof f.questionRank !== 'number') return false;
+  if (typeof f.questionPriority !== 'string') return false;
+  if (!Array.isArray(f.evidence)) return false;
+  for (const rawEv of f.evidence) {
+    if (!rawEv || typeof rawEv !== 'object') return false;
+    const e = rawEv as Record<string, unknown>;
+    if (typeof e.id !== 'string' || typeof e.quote !== 'string' || typeof e.sentence !== 'string') return false;
+    if (typeof e.reason !== 'string' || typeof e.value !== 'string') return false;
+    if (typeof e.start !== 'number' || typeof e.end !== 'number') return false;
+    if (typeof e.state !== 'string' || !EVIDENCE_STATES.has(e.state)) return false;
+    if (e.source !== 'ai' && e.source !== 'rules') return false;
+    if (!Array.isArray(e.flags)) return false;
+  }
+  return true;
+}
+
 /**
  * Runtime guard for the /api/analyze response. The browser never trusts the
  * payload shape blindly — a malformed response becomes a friendly error.
@@ -588,33 +617,12 @@ export function isAnalysisResult(value: unknown): value is AnalysisResult {
   if (!v.counts || typeof v.counts !== 'object') return false;
   if (!v.stats || typeof v.stats !== 'object') return false;
 
-  const states = new Set<string>(['confirmed', 'unclear', 'missing']);
-  const evidenceStates = new Set<string>(['confirmed', 'unclear']);
-  const validKeys = new Set<string>(FIELD_KEYS);
   const seen = new Set<string>();
 
   for (const raw of v.fields) {
-    if (!raw || typeof raw !== 'object') return false;
-    const f = raw as Record<string, unknown>;
-    if (typeof f.key !== 'string' || !validKeys.has(f.key) || seen.has(f.key)) return false;
-    seen.add(f.key);
-    if (typeof f.label !== 'string' || typeof f.hint !== 'string' || typeof f.impact !== 'string') return false;
-    if (typeof f.weight !== 'number' || typeof f.state !== 'string' || !states.has(f.state)) return false;
-    if (typeof f.value !== 'string' || typeof f.why !== 'string' || typeof f.question !== 'string') return false;
-    if (typeof f.defaultQuestion !== 'string') return false;
-    if (typeof f.questionScore !== 'number' || typeof f.questionRank !== 'number') return false;
-    if (typeof f.questionPriority !== 'string') return false;
-    if (!Array.isArray(f.evidence)) return false;
-    for (const rawEv of f.evidence) {
-      if (!rawEv || typeof rawEv !== 'object') return false;
-      const e = rawEv as Record<string, unknown>;
-      if (typeof e.id !== 'string' || typeof e.quote !== 'string' || typeof e.sentence !== 'string') return false;
-      if (typeof e.reason !== 'string' || typeof e.value !== 'string') return false;
-      if (typeof e.start !== 'number' || typeof e.end !== 'number') return false;
-      if (typeof e.state !== 'string' || !evidenceStates.has(e.state)) return false;
-      if (e.source !== 'ai' && e.source !== 'rules') return false;
-      if (!Array.isArray(e.flags)) return false;
-    }
+    if (!isBriefField(raw)) return false;
+    if (seen.has(raw.key)) return false;
+    seen.add(raw.key);
   }
   if (seen.size !== FIELD_KEYS.length) return false;
 

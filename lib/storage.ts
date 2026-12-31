@@ -1,0 +1,186 @@
+import type { AnalysisResult, ChecklistItem, QuestionItem } from './types';
+import { FIELD_KEYS } from './types';
+import {
+  isAnalysisResult,
+  isBriefField,
+  isFieldEdited,
+  type EditableField,
+  type QuestionSyncState,
+} from './workspace';
+
+/** Key used in window.localStorage. Bump the suffix if the saved shape ever changes. */
+export const STORAGE_KEY = 'briefready.review.v1';
+
+/** The subset of the Web Storage API we need — lets tests pass an in-memory object. */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface StoredWorkspace extends QuestionSyncState {
+  fields: EditableField[];
+  checklist: ChecklistItem[];
+}
+
+export interface PersistedState {
+  version: 1;
+  /** The current textarea text (may be a request that has not been analyzed yet). */
+  text: string;
+  /** The analysis the review was built from, or null while on the paste screen. */
+  result: AnalysisResult | null;
+  /** The editable review (fields, checklist, questions), or null when there is none. */
+  workspace: StoredWorkspace | null;
+}
+
+const VALID_FIELD_KEYS = new Set<string>(FIELD_KEYS);
+const FIELD_STATES = new Set<string>(['confirmed', 'unclear', 'missing']);
+const PRIORITIES = new Set<string>(['high', 'medium', 'low']);
+
+function isFieldKeyOrNull(value: unknown): value is EditableField['key'] | null {
+  return value === null || (typeof value === 'string' && VALID_FIELD_KEYS.has(value));
+}
+
+function isEditableField(raw: unknown): raw is EditableField {
+  if (!isBriefField(raw)) return false;
+  const f = raw as unknown as Record<string, unknown>;
+  if (typeof f.originalState !== 'string' || !FIELD_STATES.has(f.originalState)) return false;
+  if (typeof f.originalValue !== 'string') return false;
+  if (f.draft !== undefined && typeof f.draft !== 'string') return false;
+  return true;
+}
+
+function isChecklistItem(raw: unknown): raw is ChecklistItem {
+  if (!raw || typeof raw !== 'object') return false;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.id !== 'string' || typeof item.text !== 'string') return false;
+  if (typeof item.checked !== 'boolean') return false;
+  if (!isFieldKeyOrNull(item.fieldKey)) return false;
+  if (item.custom !== undefined && typeof item.custom !== 'boolean') return false;
+  if (item.edited !== undefined && typeof item.edited !== 'boolean') return false;
+  return true;
+}
+
+function isQuestion(raw: unknown): raw is QuestionItem {
+  if (!raw || typeof raw !== 'object') return false;
+  const q = raw as Record<string, unknown>;
+  if (typeof q.id !== 'string' || !isFieldKeyOrNull(q.fieldKey)) return false;
+  if (typeof q.text !== 'string' || typeof q.originalText !== 'string') return false;
+  if (typeof q.edited !== 'boolean') return false;
+  if (q.custom !== undefined && typeof q.custom !== 'boolean') return false;
+  if (typeof q.score !== 'number' || typeof q.impact !== 'string') return false;
+  if (typeof q.priority !== 'string' || !PRIORITIES.has(q.priority)) return false;
+  if (typeof q.fieldLabel !== 'string') return false;
+  return true;
+}
+
+export function isStoredWorkspace(raw: unknown): raw is StoredWorkspace {
+  if (!raw || typeof raw !== 'object') return false;
+  const w = raw as Record<string, unknown>;
+  if (!Array.isArray(w.fields) || w.fields.length !== FIELD_KEYS.length) return false;
+  const seen = new Set<string>();
+  for (const rawField of w.fields) {
+    if (!isEditableField(rawField)) return false;
+    if (seen.has(rawField.key)) return false;
+    seen.add(rawField.key);
+  }
+  if (!Array.isArray(w.checklist) || !w.checklist.every(isChecklistItem)) return false;
+  if (!Array.isArray(w.questions) || !w.questions.every(isQuestion)) return false;
+  if (!Array.isArray(w.archivedQuestions) || !w.archivedQuestions.every(isQuestion)) return false;
+  if (!Array.isArray(w.deletedQuestionKeys)) return false;
+  if (!w.deletedQuestionKeys.every((key) => typeof key === 'string' && VALID_FIELD_KEYS.has(key))) return false;
+  return true;
+}
+
+/**
+ * True when the user has changed anything in the review that would be lost if it were
+ * replaced: field labels/values, a typed-but-unconfirmed draft, checklist ticks/edits/custom
+ * rows, or question edits/custom/removed questions.
+ */
+export function isReviewEdited(_result: AnalysisResult, workspace: StoredWorkspace): boolean {
+  if (
+    workspace.fields.some(
+      (field) => isFieldEdited(field) || (typeof field.draft === 'string' && field.draft.trim().length > 0)
+    )
+  ) {
+    return true;
+  }
+  if (workspace.checklist.some((item) => item.checked || item.custom === true || item.edited === true)) {
+    return true;
+  }
+  if (workspace.deletedQuestionKeys.length > 0) return true;
+  if (workspace.questions.some((q) => q.custom === true || q.edited === true)) return true;
+  return false;
+}
+
+export function serializePersistedState(state: PersistedState): string {
+  return JSON.stringify(state);
+}
+
+/** Parse and validate saved data. Anything unexpected returns null — never throws. */
+export function parsePersistedState(raw: string | null): PersistedState | null {
+  if (!raw) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object') return null;
+  const v = data as Record<string, unknown>;
+  if (v.version !== 1 || typeof v.text !== 'string') return null;
+
+  if (v.result === null) {
+    // No analyzed review: keep the request text only.
+    if (v.workspace !== null) return null;
+    return { version: 1, text: v.text, result: null, workspace: null };
+  }
+  if (!isAnalysisResult(v.result)) return null;
+  if (!isStoredWorkspace(v.workspace)) return null;
+  return { version: 1, text: v.text, result: v.result, workspace: v.workspace };
+}
+
+function defaultStorage(): StorageLike | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Read the saved request/review. `undefined` uses this browser's localStorage; `null` skips storage. */
+export function loadPersistedState(storage?: StorageLike | null): PersistedState | null {
+  const store = storage === undefined ? defaultStorage() : storage;
+  if (!store) return null;
+  try {
+    return parsePersistedState(store.getItem(STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Save the request/review. Empty state removes the entry. Storage failures are ignored. */
+export function savePersistedState(state: PersistedState, storage?: StorageLike | null): void {
+  const store = storage === undefined ? defaultStorage() : storage;
+  if (!store) return;
+  try {
+    if (state.text.length === 0 && state.result === null) {
+      store.removeItem(STORAGE_KEY);
+    } else {
+      store.setItem(STORAGE_KEY, serializePersistedState(state));
+    }
+  } catch {
+    // Storage can be full or blocked (private mode); the app keeps working in memory.
+  }
+}
+
+export function clearPersistedState(storage?: StorageLike | null): void {
+  const store = storage === undefined ? defaultStorage() : storage;
+  if (!store) return;
+  try {
+    store.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing else to do if storage is blocked.
+  }
+}

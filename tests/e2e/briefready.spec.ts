@@ -331,8 +331,13 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
     page.locator('ol[aria-label="Ranked client questions"] > li').first().locator('textarea')
   ).toHaveValue('Which features must be ready on launch day?');
 
-  // New request clears everything
+  // New request clears everything. Task 8: this review has edits, so it asks first.
   await page.getByTestId('header-new').click();
+  const replaceDialog = page.getByTestId('confirm-replace');
+  await expect(replaceDialog).toBeVisible();
+  await expect(replaceDialog).toContainText('Start a new request?');
+  await replaceDialog.getByRole('button', { name: 'Discard and start new' }).click();
+  await expect(replaceDialog).toHaveCount(0);
   await expect(page.locator('#client-request')).toHaveValue('');
   await expect(page.getByTestId('analyze-button')).toContainText('Draft my brief');
   await expect(page.getByRole('button', { name: 'Back to my review' })).toHaveCount(0);
