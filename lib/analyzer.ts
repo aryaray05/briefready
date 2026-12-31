@@ -74,7 +74,16 @@ const DELIVERABLE_RE =
 // Bare nouns like "site", "store" or "shop" are only deliverables when the
 // client asks for one ("we need a site") — not in "when the site loads".
 const DELIVERABLE_BARE_RE =
-  /\b(?:need|needs|want|wants|looking\s+for|build|create|design|develop|make|require|redesign|launch)\s+(?:us\s+|me\s+)?(?:(?:a|an|the|our|my)\s+)?(?:(?:modern|simple|premium|new|minimal(?:ist)?|professional|unique|custom|complete|full|fresh|small|online|e-?commerce|responsive)\s+)*(site|shop|store)\b/gi;
+  /\b(?:need|needs|want|wants|looking\s+for|build|create|design|develop|make|require|redesign|launch)\s+(?:us\s+|me\s+)?(?:(?:a|an|the|our|my)\s+)?(?:(?:modern|simple|premium|new|minimal(?:ist)?|professional|unique|custom|complete|full|fresh|small|online|e-?commerce|responsive|\d{1,3}\s*-?\s*page)\s+)*(site|shop|store)\b/gi;
+
+// "Something like Zomato" names a reference, not a product type — Unclear deliverable.
+const SOMETHING_LIKE_RE =
+  /\bsomething\s+like\s+([A-Za-z][\w.&'-]*)(?!\s+(?:that|this)\b)/gi;
+
+// Well-known product words that count as features even without a trigger verb
+// ("Login is required", "No payment gateway", "shayad online payment bhi chahiye").
+const STANDALONE_FEATURE_RE =
+  /\b(?:online\s+payments?|payment\s+gateways?|UPI|sign[-\s]?up|log[-\s]?in|login|checkout|shopping\s+cart|contact\s+forms?|booking\s+forms?|enquiry\s+forms?|reservation\s+forms?|push\s+notifications?|live\s+chat|whatsapp\s+integration|newsletter|admin\s+panel|admin\s+dashboard|multi[-\s]?language|subscriptions?|coupons?|loyalty\s+program(?:me)?)\b/gi;
 
 // "logo" is only a deliverable when the client asks for one — not when they
 // mention an existing logo they will send as an asset.
@@ -150,11 +159,15 @@ const PRODUCT_PRICE_QUOTE_RE =
 const MONEY_IN_TEXT_RE =
   /(?:₹|Rs\.?|\$|€|£)\s?\d|\b(?:INR|USD|EUR|GBP|AUD|CAD)\s?\d|\b\d[\d,]*(?:\.\d+)?\s?(?:k|m|thousand|million|lakhs?|lacs?|hazaar)\b|\b\d[\d,]*(?:\.\d+)?\s*(?:rupees?|dollars?|euros?|pounds?|bucks?)\b/i;
 
-const NUM = '\\d[\\d,]*(?:\\.\\d+)?(?:\\s?(?:k|m|thousand|million))?';
-const AMOUNT = `(?:[$€£₹]\\s?${NUM}|\\b(?:USD|EUR|GBP|INR|AUD|CAD)\\s?${NUM}|\\b${NUM}\\s?(?:USD|EUR|GBP|INR|AUD|CAD|dollars?|pounds?|euros?|rupees?)\\b)`;
+const NUM = '\\d[\\d,]*(?:\\.\\d+)?(?:\\s?(?:k|m|thousand|million|lakhs?|lacs?|hazaar))?';
+/** Amount written with a currency token: ₹40,000, Rs 25,000, Rs. 25,000, INR 2 lakh, 500 rupees. */
+const CURRENCY_AMOUNT = `(?:[$€£₹]|Rs\\.?)\\s?${NUM}|\\b(?:USD|EUR|GBP|INR|AUD|CAD)\\s?${NUM}|\\b${NUM}\\s?(?:USD|EUR|GBP|INR|AUD|CAD|dollars?|pounds?|euros?|rupees?|rs\\.?)\\b`;
+/** Bare Indian-style scale amounts: 40k, 2 lakh, 15 hazaar — money only next to a budget cue. */
+const BARE_AMOUNT = `\\b\\d[\\d,]*(?:\\.\\d+)?\\s?(?:k|thousand|lakhs?|lacs?|hazaar)\\b`;
+const AMOUNT = `(?:${CURRENCY_AMOUNT}|${BARE_AMOUNT})`;
 const RANGE = `${AMOUNT}(?:\\s*(?:-|–|—|\\bto\\b|\\band\\b)\\s*${AMOUNT})?`;
 const BUDGET_EXPLICIT_RE = new RegExp(
-  `\\b(?:budget|price|spend|pay|paying|quote|fee)(?:\\s+range)?(?:\\s*(?:is|are|of|:))?\\s*(?:around|about|roughly|approximately|approx\\.?)?\\s*(?:a\\s+)?(?:between\\s+)?${RANGE}`,
+  `\\b(?:budget|price|spend|pay|paying|quote|fee)(?:\\s+range)?(?:\\s*(?:is|are|of|:))?\\s*(?:around|about|roughly|approximately|approx\\.?|lagbhag|lag\\s+bhag)?\\s*(?:a\\s+)?(?:between\\s+)?${RANGE}`,
   'gi'
 );
 const BUDGET_RANGE_RE = new RegExp(
@@ -298,6 +311,7 @@ const SCALE_FACTORS: Record<string, number> = {
   lakhs: 1e5,
   lac: 1e5,
   lacs: 1e5,
+  hazaar: 1e5,
   m: 1e6,
   million: 1e6,
 };
@@ -309,16 +323,22 @@ function toAmount(numRaw: string, scaleRaw?: string): number {
 }
 
 const MONEY_PARSE_RE = new RegExp(
-  '(?:₹|Rs\\.?|\\$|€|£|\\b(?:INR|USD|EUR|GBP|AUD|CAD))\\s?(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s?(k|m|thousand|million|lakhs?|lacs?))?' +
-    '|\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s?(k|m|thousand|million|lakhs?|lacs?)?\\s?(?:rupees?|dollars?|euros?|pounds?|bucks?|inr|usd|eur|gbp|aud|cad)\\b',
+  '(?:₹|Rs\\.?|\\$|€|£|\\b(?:INR|USD|EUR|GBP|AUD|CAD))\\s?(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s?(k|m|thousand|million|lakhs?|lacs?|hazaar))?' +
+    '|\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s?(k|m|thousand|million|lakhs?|lacs?)?\\s?(?:rupees?|dollars?|euros?|pounds?|bucks?|inr|usd|eur|gbp|aud|cad)\\b' +
+    '|\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s?(k|m|thousand|million|lakhs?|lacs?|hazaar)\\b',
   'gi'
 );
+
+/** True when the text carries a currency symbol, code or word (not a bare "40k"). */
+function hasCurrencyToken(text: string): boolean {
+  return /(?:₹|Rs\.?|[$€£]|\b(?:INR|USD|EUR|GBP|AUD|CAD|rupees?|dollars?|euros?|pounds?|bucks?)\b)/i.test(text);
+}
 
 function parseMoneyValues(text: string): MoneyValue[] {
   const out: MoneyValue[] = [];
   for (const m of execAll(text, MONEY_PARSE_RE)) {
-    const numRaw = m[1] ?? m[3];
-    const scaleRaw = m[2] ?? m[4];
+    const numRaw = m[1] ?? m[3] ?? m[5];
+    const scaleRaw = m[2] ?? m[4] ?? m[6];
     if (!numRaw) continue;
     out.push({
       value: toAmount(numRaw, scaleRaw),
@@ -390,6 +410,11 @@ function extractDeliverable(text: string, add: (c: Candidate) => void) {
       source: 'rules',
       startHint: m.index + m[0].lastIndexOf(m[1]),
     });
+  }
+  // "something like Zomato" is a reference, not a product type — evidence stays Unclear via hedge.
+  for (const m of execAll(text, SOMETHING_LIKE_RE)) {
+    const quote = m[0].replace(/\s+/g, ' ').replace(/[\s,;:–—-]+$/, '');
+    add({ field: 'deliverable', quote, source: 'rules', startHint: m.index });
   }
 }
 
@@ -478,6 +503,11 @@ function extractFeatures(text: string, add: (c: Candidate) => void) {
     const tailStart = hm.index + hm[0].length;
     addFeatureTail(text, tailStart, add);
   }
+  // Stand-alone product words with no trigger verb: "Login is required", "No payment gateway".
+  // Overlapping trigger pieces win because they were added first.
+  for (const m of execAll(text, STANDALONE_FEATURE_RE)) {
+    add({ field: 'features', quote: m[0], source: 'rules', startHint: m.index });
+  }
 }
 
 function extractContent(text: string, add: (c: Candidate) => void) {
@@ -556,20 +586,31 @@ function extractDeadline(text: string, add: (c: Candidate) => void) {
 
 function extractBudget(text: string, add: (c: Candidate) => void) {
   const spans: { start: number; end: number }[] = [];
+  const sentences = splitSentences(text);
   const addIfFree = (field: FieldKey, quote: string, start: number, end: number) => {
     if (spans.some((s) => start < s.end && end > s.start)) return;
     spans.push({ start, end });
     add({ field, quote, source: 'rules', startHint: start });
+  };
+  // A bare scale amount ("40k", "2 lakh", "15 hazaar") is money only next to a budget cue.
+  const bareAllowed = (quote: string, start: number, end: number): boolean => {
+    if (hasCurrencyToken(quote)) return true;
+    const sentence = findSentence(sentences, start, end);
+    return !!sentence && BUDGET_CUE_RE.test(sentence.text);
   };
 
   for (const m of execAll(text, BUDGET_EXPLICIT_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
   }
   for (const m of execAll(text, BUDGET_RAISE_RE)) {
-    addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
+    const end = m.index + m[0].length;
+    if (!bareAllowed(m[0], m.index, end)) continue;
+    addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, end);
   }
   for (const m of execAll(text, BUDGET_RANGE_RE)) {
-    addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
+    const end = m.index + m[0].length;
+    if (!bareAllowed(m[0], m.index, end)) continue;
+    addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, end);
   }
   for (const m of execAll(text, BUDGET_ABSENCE_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
@@ -580,6 +621,7 @@ function extractBudget(text: string, add: (c: Candidate) => void) {
   for (const m of execAll(text, BUDGET_CURRENCY_RE)) {
     const end = m.index + m[0].length;
     if (looksLikeProductPrice(text, m.index, end)) continue;
+    if (!bareAllowed(m[0], m.index, end)) continue;
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, end);
   }
   for (const m of findAllBudgetVague(text)) {
@@ -970,6 +1012,15 @@ export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}):
     if (
       c.field === 'budget' &&
       (looksLikeProductPrice(text, located.start, located.end) || PRODUCT_PRICE_QUOTE_RE.test(located.quote))
+    ) {
+      continue;
+    }
+    // 3b. A bare scale amount ("10k", "40k", "2 lakh") is money only next to a budget cue.
+    if (
+      c.field === 'budget' &&
+      /\d/.test(located.quote) &&
+      !hasCurrencyToken(located.quote) &&
+      !hasBudgetCue(located.quote, sentence.text)
     ) {
       continue;
     }

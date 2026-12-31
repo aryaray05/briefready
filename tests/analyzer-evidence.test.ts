@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRequest } from '../lib/analyzer';
+import { splitSentences } from '../lib/text';
 import type { AnalysisResult, FieldKey } from '../lib/types';
 
 /** All evidence-rule tests are pinned to 31 December 2026. */
@@ -155,5 +156,127 @@ describe('Task 1 — money is never filed under Features', () => {
   it('product prices and budget amounts never leak into the Features value', () => {
     const res = run('Our budget is not decided yet. Maybe ₹5000.');
     expect(field(res, 'features').value).not.toMatch(/5000|₹/);
+  });
+});
+
+describe('Task 2 — money variants', () => {
+  it('Budget is Rs 25,000 → Budget Confirmed', () => {
+    const res = run('Budget is Rs 25,000.');
+    const b = field(res, 'budget');
+    expect(b.state).toBe('confirmed');
+    expect(b.value).toMatch(/Rs 25,000/);
+  });
+
+  it('Budget is Rs. 25,000 for the website → Budget Confirmed (Rs. does not end a sentence)', () => {
+    const sentences = splitSentences('Budget is Rs. 25,000 for the website.');
+    expect(sentences).toHaveLength(1);
+    const res = run('Budget is Rs. 25,000 for the website.');
+    const b = field(res, 'budget');
+    expect(b.state).toBe('confirmed');
+    expect(b.value).toMatch(/Rs\. 25,000/);
+  });
+
+  it('Budget is 2 lakh → Budget Confirmed', () => {
+    const res = run('Budget is 2 lakh.');
+    const b = field(res, 'budget');
+    expect(b.state).toBe('confirmed');
+    expect(b.value).toMatch(/2 lakh/i);
+  });
+
+  it('Budget around 40k → Budget Unclear', () => {
+    const res = run('Budget around 40k.');
+    const b = field(res, 'budget');
+    expect(b.state).toBe('unclear');
+    expect(b.evidence.length).toBeGreaterThan(0);
+    expect(b.evidence.every((e) => e.state === 'unclear')).toBe(true);
+  });
+
+  it('15 hazaar budget hai → Budget Confirmed', () => {
+    const res = run('15 hazaar budget hai.');
+    const b = field(res, 'budget');
+    expect(b.state).toBe('confirmed');
+    expect(b.value).toMatch(/15 hazaar/i);
+  });
+
+  it('We have 10k followers → Budget Missing (bare 40k is money only next to a budget cue)', () => {
+    const res = run('We have 10k followers.');
+    const b = field(res, 'budget');
+    expect(b.state).toBe('missing');
+    expect(b.evidence).toEqual([]);
+    expect(res.fields.find((f) => f.key === 'features')?.value).not.toMatch(/10k/i);
+  });
+
+  it('an AI quote of a bare scale amount with no budget cue is not budget evidence', () => {
+    const res = run('We have 10k followers.', [{ field: 'budget', quote: '10k' }]);
+    expect(field(res, 'budget').state).toBe('missing');
+    expect(field(res, 'budget').evidence).toEqual([]);
+  });
+});
+
+describe('Task 2 — product words, festivals, "something like X" and Hindi hedges', () => {
+  it('Build a 5 page site with contact form → Deliverable Confirmed (website)', () => {
+    const res = run('Build a 5 page site with contact form.');
+    const d = field(res, 'deliverable');
+    expect(d.state).toBe('confirmed');
+    expect(d.value).toMatch(/website/i);
+    expect(field(res, 'features').state).toBe('confirmed');
+    expect(field(res, 'features').value).toMatch(/contact form/i);
+  });
+
+  it('Login is required. No payment gateway. → Login listed, payment gateway never listed as wanted', () => {
+    const res = run('Login is required. No payment gateway.');
+    const f = field(res, 'features');
+    expect(f.state).toBe('confirmed');
+    expect(f.value).toMatch(/login/i);
+    expect(f.value).not.toMatch(/payment gateway/i);
+    expect(f.evidence.filter((e) => e.state === 'confirmed').some((e) => /payment gateway/i.test(e.quote))).toBe(false);
+    expect(f.evidence.some((e) => /payment gateway/i.test(e.quote))).toBe(true);
+  });
+
+  it('recognises sign-up, UPI and payment gateway as features', () => {
+    const res = run('We need a website with sign-up, UPI and payment gateway.');
+    const f = field(res, 'features');
+    expect(f.state).toBe('confirmed');
+    expect(f.value).toMatch(/sign-up/i);
+    expect(f.value).toMatch(/UPI/i);
+    expect(f.value).toMatch(/payment gateway/i);
+  });
+
+  it('Want it before Diwali → Deadline Unclear', () => {
+    const res = run('We need a website. Want it before Diwali.');
+    const d = field(res, 'deadline');
+    expect(d.state).toBe('unclear');
+    expect(d.value).toBe('To be confirmed');
+    expect(d.evidence.some((e) => /before Diwali/i.test(e.quote))).toBe(true);
+    expect(res.flaggedTerms.some((t) => /before Diwali/i.test(t.term) && t.kind === 'date')).toBe(true);
+  });
+
+  it('Can you make something like Zomato for my tiffin service? → Deliverable Unclear', () => {
+    const res = run('Can you make something like Zomato for my tiffin service?');
+    const d = field(res, 'deliverable');
+    expect(d.state).toBe('unclear');
+    expect(d.value).toBe('To be confirmed');
+    expect(d.evidence.some((e) => /something like Zomato/i.test(e.quote))).toBe(true);
+  });
+
+  it('shayad online payment bhi chahiye website mein → Features Unclear', () => {
+    const res = run('shayad online payment bhi chahiye website mein');
+    const f = field(res, 'features');
+    expect(f.state).toBe('unclear');
+    expect(f.value).toBe('To be confirmed');
+    expect(f.evidence.some((e) => /online payment/i.test(e.quote))).toBe(true);
+    expect(res.flaggedTerms.some((t) => /shayad/i.test(t.term) && t.kind === 'hedge')).toBe(true);
+  });
+
+  it('lagbhag and ho sake to are treated as hedges', () => {
+    const budget = run('Budget lagbhag 40k.');
+    expect(field(budget, 'budget').state).toBe('unclear');
+    expect(budget.flaggedTerms.some((t) => /lagbhag/i.test(t.term) && t.kind === 'hedge')).toBe(true);
+
+    const deadline = run('Ho sake to launch by 15 January 2027.');
+    const d = field(deadline, 'deadline');
+    expect(d.state).toBe('unclear');
+    expect(d.evidence.some((e) => /ho sake to/i.test(e.flags.join(' ')))).toBe(true);
+    expect(deadline.flaggedTerms.some((t) => /ho sake to/i.test(t.term) && t.kind === 'hedge')).toBe(true);
   });
 });

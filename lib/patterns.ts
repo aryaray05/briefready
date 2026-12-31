@@ -71,6 +71,14 @@ const HEDGE_PHRASES = [
   'kind of',
   'sort of',
   'something like',
+  // Hindi / Hinglish hedges
+  'shayad',
+  'shayyad',
+  'lagbhag',
+  'lag bhag',
+  'agar ho sake',
+  'ho sake to',
+  'ho sake',
 ];
 
 const HEDGE_RE = new RegExp(
@@ -210,6 +218,8 @@ const URGENCY_PHRASES = [
   '(?:in|within)\\s+(?:a|one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+(?:days?|weeks?|months?)',
   '(?:in|within)\\s+a\\s+(?:few|couple of)\\s+(?:days?|weeks?|months?)',
   '(?:a|one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+(?:days?|weeks?|months?)\\s+(?:from now|from today|from then)',
+  // Festivals are not calendar dates — "before Diwali" still needs an exact day.
+  '(?:by|before|until|till|in|for|around)\\s+(?:this\\s+|next\\s+)?(?:diwali|deepavali|holi|eid|christmas|navratri|navaratri|durga\\s+puja|dussehra|dasara|raksha\\s+bandhan|karwa\\s+chauth|ganesh\\s+chaturthi|onam|pongal|baisakhi|vaisakhi|lohri|janmashtami|ramzan|ramadan|muharram|makar\\s+sankranti|ugadi|gudi\\s+padwa|bhai\\s+dooj|chhath|new\\s+year|black\\s+friday|cyber\\s+monday)\\b',
 ];
 const URGENCY_RE = listRegex(URGENCY_PHRASES, 'gi');
 

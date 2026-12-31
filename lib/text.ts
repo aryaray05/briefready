@@ -42,6 +42,11 @@ export function splitSentences(input: string): SentenceSpan[] {
         i++;
         continue;
       }
+      // "Rs." is a currency abbreviation, not the end of a sentence ("Budget is Rs. 25,000").
+      if (ch === '.' && /^Rs$/i.test(input.slice(Math.max(0, i - 2), i))) {
+        i++;
+        continue;
+      }
       let j = i + 1;
       while (j < n && /["'”’)\]]/.test(input[j])) j++;
       let k = j;

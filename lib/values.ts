@@ -97,8 +97,12 @@ export function humaniseQuote(field: FieldKey, rawQuote: string): string {
   if (!q) return TO_BE_CONFIRMED;
 
   switch (field) {
-    case 'deliverable':
-      return capFirst(stripArticle(q));
+    case 'deliverable': {
+      const stripped = stripArticle(q);
+      // A bare "site" is the same deliverable as "website".
+      if (/^site$/i.test(stripped)) return 'Website';
+      return capFirst(stripped);
+    }
     case 'features': {
       const cleaned = stripArticle(
         q
