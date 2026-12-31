@@ -24,6 +24,8 @@ export interface EditableField extends BriefField {
   originalState: FieldState;
   /** Value derived by the analysis, kept so edits can be compared / reset. */
   originalValue: string;
+  /** Text typed for an Unclear / Missing field — applied only when the user presses Confirm. */
+  draft?: string;
 }
 
 export const STATE_LABEL: Record<FieldState, string> = {
@@ -47,24 +49,42 @@ export function isFieldEdited(field: Pick<EditableField, 'state' | 'value' | 'or
 }
 
 export function editFieldValue(field: EditableField, value: string): EditableField {
-  return { ...field, value };
+  return { ...field, value, draft: undefined };
+}
+
+/** Text shown in an Unclear / Missing field's input: the draft, or preserved confirmed text. */
+export function draftValueOf(field: Pick<EditableField, 'value' | 'draft'>): string {
+  if (field.draft !== undefined) return field.draft;
+  return field.value === TO_BE_CONFIRMED ? '' : field.value;
+}
+
+/** Typing a draft never changes the label or value — only Confirm applies it. */
+export function editFieldDraft(field: EditableField, draft: string): EditableField {
+  return { ...field, draft };
+}
+
+/** Apply the typed draft (or preserved text) and mark the field Confirmed. */
+export function confirmField(field: EditableField): EditableField {
+  return { ...field, state: 'confirmed', value: draftValueOf(field), draft: undefined };
 }
 
 /**
- * Apply a manual label change.
- *  - Switching to Confirmed clears the placeholder so the user can type the fact.
- *  - Switching to Unclear / Missing always writes "To be confirmed".
+ * Apply a manual label change. Typed text is never erased:
+ *  - Switching to Confirmed applies the typed draft (or opens an empty value).
+ *  - Switching to Unclear / Missing keeps a confirmed value as the visible draft.
  */
 export function editFieldState(field: EditableField, state: FieldState): EditableField {
   if (state === 'confirmed') {
-    const value = field.value === TO_BE_CONFIRMED ? '' : field.value;
-    return { ...field, state, value };
+    return { ...field, state, value: draftValueOf(field), draft: undefined };
   }
-  return { ...field, state, value: TO_BE_CONFIRMED };
+  if (field.state === 'confirmed' && field.value !== TO_BE_CONFIRMED) {
+    return { ...field, state, draft: field.draft ?? field.value };
+  }
+  return { ...field, state };
 }
 
 export function resetField(field: EditableField): EditableField {
-  return { ...field, state: field.originalState, value: field.originalValue };
+  return { ...field, state: field.originalState, value: field.originalValue, draft: undefined };
 }
 
 export function explainField(field: EditableField): string {

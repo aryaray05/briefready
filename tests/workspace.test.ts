@@ -5,13 +5,21 @@ import {
   applyQuestionChanges,
   buildHandoffPack,
   buildQuestionsText,
+  confirmField,
+  countStates,
+  draftValueOf,
+  editFieldDraft,
   editFieldState,
+  editFieldValue,
   initQuestionState,
+  isFieldEdited,
+  resetField,
   syncQuestions,
   toEditableFields,
   type EditableField,
   type QuestionSyncState,
 } from '../lib/workspace';
+import { TO_BE_CONFIRMED } from '../lib/values';
 
 const TEST_NOW = '2026-12-31T12:00:00Z';
 const BAKERY =
@@ -176,5 +184,112 @@ describe('Task 3 — client questions follow field edits', () => {
     // Reset back to the analysis state also leaves it deleted.
     const reset = withFields(afterUnclear, fields);
     expect(autoKeys(reset)).not.toContain('features');
+  });
+});
+
+describe('Task 4 — Unclear and Missing fields use a draft input + Confirm', () => {
+  it('typing a draft changes nothing until Confirm, then applies the value and label', () => {
+    const { fields } = setup();
+    const pages = fields.find((f) => f.key === 'pages')!;
+    expect(pages.state).toBe('missing');
+    expect(pages.value).toBe(TO_BE_CONFIRMED);
+
+    const typed = editFieldDraft(pages, '5 pages: Home, Menu, About, Contact, Order online');
+    expect(typed.state).toBe('missing');
+    expect(typed.value).toBe(TO_BE_CONFIRMED);
+    expect(draftValueOf(typed)).toBe('5 pages: Home, Menu, About, Contact, Order online');
+    expect(isFieldEdited(typed)).toBe(false);
+    expect(countStates([typed])).toEqual({ confirmed: 0, unclear: 0, missing: 1 });
+
+    const confirmed = confirmField(typed);
+    expect(confirmed.state).toBe('confirmed');
+    expect(confirmed.value).toBe('5 pages: Home, Menu, About, Contact, Order online');
+    expect(confirmed.draft).toBeUndefined();
+    expect(draftValueOf(confirmed)).toBe('5 pages: Home, Menu, About, Contact, Order online');
+    expect(isFieldEdited(confirmed)).toBe(true);
+    expect(countStates([confirmed])).toEqual({ confirmed: 1, unclear: 0, missing: 0 });
+  });
+
+  it('typing a draft on an Unclear field leaves it Unclear until Confirm', () => {
+    const { fields } = setup();
+    const features = fields.find((f) => f.key === 'features')!;
+    expect(features.state).toBe('unclear');
+
+    const typed = editFieldDraft(features, 'Online ordering and a contact form');
+    expect(typed.state).toBe('unclear');
+    expect(typed.value).toBe(TO_BE_CONFIRMED);
+    expect(countStates([typed]).unclear).toBe(1);
+
+    const confirmed = confirmField(typed);
+    expect(confirmed.state).toBe('confirmed');
+    expect(confirmed.value).toBe('Online ordering and a contact form');
+  });
+
+  it('changing a label never erases typed draft text (Missing → Unclear → Confirmed)', () => {
+    const { fields } = setup();
+    const pages = fields.find((f) => f.key === 'pages')!;
+    const typed = editFieldDraft(pages, '5 pages');
+
+    const asUnclear = editFieldState(typed, 'unclear');
+    expect(asUnclear.state).toBe('unclear');
+    expect(asUnclear.value).toBe(TO_BE_CONFIRMED);
+    expect(draftValueOf(asUnclear)).toBe('5 pages');
+
+    const asMissing = editFieldState(asUnclear, 'missing');
+    expect(draftValueOf(asMissing)).toBe('5 pages');
+
+    // Clicking the Confirmed label applies the typed draft rather than discarding it.
+    const confirmed = editFieldState(asMissing, 'confirmed');
+    expect(confirmed.state).toBe('confirmed');
+    expect(confirmed.value).toBe('5 pages');
+    expect(confirmed.draft).toBeUndefined();
+  });
+
+  it('changing a Confirmed field to Unclear or Missing keeps its typed text visible and reusable', () => {
+    const { fields } = setup();
+    const pages = fields.find((f) => f.key === 'pages')!;
+    const confirmed = confirmField(editFieldDraft(pages, '5 pages'));
+
+    const unclear = editFieldState(confirmed, 'unclear');
+    expect(unclear.state).toBe('unclear');
+    expect(draftValueOf(unclear)).toBe('5 pages');
+
+    const missing = editFieldState(unclear, 'missing');
+    expect(missing.state).toBe('missing');
+    expect(draftValueOf(missing)).toBe('5 pages');
+
+    // Re-confirming applies the preserved text.
+    const reconfirmed = editFieldState(missing, 'confirmed');
+    expect(reconfirmed.state).toBe('confirmed');
+    expect(reconfirmed.value).toBe('5 pages');
+
+    // Editing the draft while Unclear applies only on Confirm.
+    const editedDraft = editFieldDraft(unclear, '6 pages');
+    expect(editedDraft.value).toBe('5 pages');
+    expect(draftValueOf(editedDraft)).toBe('6 pages');
+    const applied = confirmField(editedDraft);
+    expect(applied.value).toBe('6 pages');
+    expect(applied.state).toBe('confirmed');
+  });
+
+  it('clicking Confirmed on an empty unresolved field still opens an empty value like before', () => {
+    const { fields } = setup();
+    const pages = fields.find((f) => f.key === 'pages')!;
+    const confirmed = editFieldState(pages, 'confirmed');
+    expect(confirmed.state).toBe('confirmed');
+    expect(confirmed.value).toBe('');
+  });
+
+  it('reset clears the draft and restores the analysis state and value', () => {
+    const { fields } = setup();
+    const pages = fields.find((f) => f.key === 'pages')!;
+    const edited = confirmField(editFieldDraft(pages, '5 pages'));
+    const draftedAgain = editFieldDraft(editFieldValue(edited, '6 pages'), '7 pages');
+    const reset = resetField(draftedAgain);
+    expect(reset.state).toBe('missing');
+    expect(reset.value).toBe(TO_BE_CONFIRMED);
+    expect(reset.draft).toBeUndefined();
+    expect(draftValueOf(reset)).toBe('');
+    expect(isFieldEdited(reset)).toBe(false);
   });
 });

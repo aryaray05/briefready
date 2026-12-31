@@ -1,6 +1,6 @@
 'use client';
 
-import { Copy, MessageCircleQuestion, MousePointerClick, PencilLine, Undo2 } from 'lucide-react';
+import { Check, Copy, MessageCircleQuestion, MousePointerClick, PencilLine, Undo2 } from 'lucide-react';
 import { AutoGrowTextarea } from '@/components/ui/auto-grow-textarea';
 import { Button } from '@/components/ui/button';
 import { EvidenceStateChip, StateBadge } from '@/components/ui/state-badge';
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import {
   PRIORITY_LABEL,
   STATE_LABEL,
+  draftValueOf,
   explainField,
   isFieldEdited,
   type EditableField,
@@ -19,6 +20,8 @@ interface BriefTabProps {
   activeKey: string | null;
   onShowEvidence: (evidence: Evidence) => void;
   onValueChange: (key: FieldKey, value: string) => void;
+  onDraftChange: (key: FieldKey, draft: string) => void;
+  onConfirm: (key: FieldKey) => void;
   onStateChange: (key: FieldKey, state: FieldState) => void;
   onReset: (key: FieldKey) => void;
   onCopy: () => void;
@@ -37,6 +40,8 @@ export function BriefTab({
   activeKey,
   onShowEvidence,
   onValueChange,
+  onDraftChange,
+  onConfirm,
   onStateChange,
   onReset,
   onCopy,
@@ -72,6 +77,7 @@ export function BriefTab({
           const unresolved = field.state !== 'confirmed';
           const noEvidence = field.evidence.length === 0;
           const whyId = `why-${field.key}`;
+          const draft = unresolved ? draftValueOf(field) : '';
 
           return (
             <article
@@ -106,36 +112,72 @@ export function BriefTab({
 
               <div className="mt-4">
                 {unresolved ? (
-                  <div
-                    data-testid={`value-${field.key}`}
-                    className="flex items-center rounded-xl border border-dashed border-edge bg-panel/50 px-3.5 py-2.5 text-[15px] italic text-muted"
-                  >
-                    To be confirmed
-                  </div>
+                  <>
+                    <div
+                      data-testid={`value-${field.key}`}
+                      className="flex items-center rounded-xl border border-dashed border-edge bg-panel/50 px-3.5 py-2.5 text-[15px] italic text-muted"
+                    >
+                      To be confirmed
+                    </div>
+                    <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <label htmlFor={`draft-${field.key}`} className="sr-only">
+                        {field.label} — value to confirm
+                      </label>
+                      <input
+                        id={`draft-${field.key}`}
+                        type="text"
+                        value={draft}
+                        onChange={(event) => onDraftChange(field.key, event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && draft.trim()) {
+                            event.preventDefault();
+                            onConfirm(field.key);
+                          }
+                        }}
+                        maxLength={300}
+                        autoComplete="off"
+                        placeholder="Type the agreed fact…"
+                        data-testid={`draft-${field.key}`}
+                        className="h-10 min-w-0 flex-1 rounded-xl border border-edge bg-panel px-3.5 text-sm text-paper outline-none transition-colors placeholder:text-muted/50 focus:border-accent/70 focus:ring-2 focus:ring-accent/25"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={!draft.trim()}
+                        onClick={() => onConfirm(field.key)}
+                        data-testid={`confirm-${field.key}`}
+                        className="shrink-0"
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        Confirm
+                      </Button>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-5 text-muted">
+                      Type the agreed fact and press <span className="font-medium text-paper/85">Confirm</span> to
+                      mark this Confirmed. The label stays {STATE_LABEL[field.state]} until you confirm.
+                    </p>
+                  </>
                 ) : (
-                  <AutoGrowTextarea
-                    value={field.value}
-                    onChange={(event) => onValueChange(field.key, event.target.value)}
-                    minRows={2}
-                    maxHeight={220}
-                    spellCheck
-                    placeholder="Type the agreed fact…"
-                    aria-label={`${field.label} value`}
-                    aria-describedby={whyId}
-                    data-testid={`value-${field.key}`}
-                    className="w-full rounded-xl border border-edge bg-panel px-3.5 py-2.5 text-[15px] leading-6 text-paper outline-none transition-colors placeholder:text-muted/50 focus:border-accent/70 focus:ring-2 focus:ring-accent/25"
-                  />
-                )}
-                {unresolved && (
-                  <p className="mt-1.5 text-xs text-muted">
-                    Mark this as <span className="font-medium text-paper/85">Confirmed</span> to write down what was
-                    agreed.
-                  </p>
-                )}
-                {!unresolved && field.value.trim().length === 0 && (
-                  <p className="mt-1.5 text-xs text-[#fcd34d]">
-                    This field is marked Confirmed but has no value yet — type what was agreed.
-                  </p>
+                  <>
+                    <AutoGrowTextarea
+                      value={field.value}
+                      onChange={(event) => onValueChange(field.key, event.target.value)}
+                      minRows={2}
+                      maxHeight={220}
+                      spellCheck
+                      placeholder="Type the agreed fact…"
+                      aria-label={`${field.label} value`}
+                      aria-describedby={whyId}
+                      data-testid={`value-${field.key}`}
+                      className="w-full rounded-xl border border-edge bg-panel px-3.5 py-2.5 text-[15px] leading-6 text-paper outline-none transition-colors placeholder:text-muted/50 focus:border-accent/70 focus:ring-2 focus:ring-accent/25"
+                    />
+                    {field.value.trim().length === 0 && (
+                      <p className="mt-1.5 text-xs text-[#fcd34d]">
+                        This field is marked Confirmed but has no value yet — type what was agreed.
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
 

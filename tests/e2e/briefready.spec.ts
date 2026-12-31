@@ -81,29 +81,50 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await source.getByRole('button', { name: /ASAP/i }).click();
   await expect(source.locator('[data-active-mark="true"]')).toContainText('ASAP');
 
-  // Override a label and type the agreed fact: Pages & scope -> Confirmed
-  await pages.getByTestId('state-pages-confirmed').click();
+  // Missing field shows a draft input + Confirm button. Typing applies nothing until Confirm.
+  const pagesDraft = pages.getByTestId('draft-pages');
+  const pagesConfirm = pages.getByTestId('confirm-pages');
+  await expect(pagesDraft).toBeVisible();
+  await expect(pagesConfirm).toBeDisabled();
+  await pagesDraft.fill('5 pages: Home, Menu, About, Contact, Order online');
+  await expect(pages.getByTestId('value-pages')).toHaveText('To be confirmed');
+  await expect(pages.getByTestId('state-pages-missing')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('count-confirmed')).toContainText('2');
+  await expect(page.getByTestId('count-missing')).toContainText('4');
+  await expect(pages.getByTestId('edited-pages')).toHaveCount(0);
+  await pagesConfirm.click();
   await expect(pages.getByTestId('state-pages-confirmed')).toHaveAttribute('aria-pressed', 'true');
   const pagesValue = pages.getByTestId('value-pages');
-  await expect(pagesValue).toHaveValue('');
-  await pagesValue.fill('5 pages: Home, Menu, About, Contact, Order online');
+  await expect(pagesValue).toHaveValue('5 pages: Home, Menu, About, Contact, Order online');
   await expect(pages.getByTestId('edited-pages')).toBeVisible();
   await expect(pages).toContainText('Edited by you');
   await expect(page.getByTestId('count-confirmed')).toContainText('3');
   await expect(page.getByTestId('count-missing')).toContainText('3');
 
-  // Confirming a wrong thing, then resetting, restores the analysis
+  // Changing a label never erases typed text: type a draft on Unclear Features, switch
+  // labels, then confirm — the typed wording survives and is applied. Reset restores the
+  // analysis label and placeholder (and Task 3 brings the Features question back).
+  const featuresDraft = features.getByTestId('draft-features');
+  await featuresDraft.fill('Online ordering');
+  await expect(features.getByTestId('value-features')).toHaveText('To be confirmed');
+  await features.getByTestId('state-features-missing').click();
+  await expect(featuresDraft).toHaveValue('Online ordering');
+  await features.getByTestId('state-features-unclear').click();
+  await expect(featuresDraft).toHaveValue('Online ordering');
   await features.getByTestId('state-features-confirmed').click();
-  await features.getByTestId('value-features').fill('Online ordering');
+  const featuresValue = features.getByTestId('value-features');
+  await expect(featuresValue).toHaveValue('Online ordering');
   await expect(features.getByTestId('edited-features')).toBeVisible();
   await features.getByTestId('reset-features').click();
-  await expect(features.getByTestId('value-features')).toHaveText('To be confirmed');
+  await expect(featuresValue).toHaveText('To be confirmed');
   await expect(features.getByTestId('edited-features')).toHaveCount(0);
   await expect(features.getByTestId('state-features-unclear')).toHaveAttribute('aria-pressed', 'true');
+  await expect(featuresDraft).toHaveValue('');
 
-  // Confirm the deadline explicitly (it was only "ASAP")
-  await deadline.getByTestId('state-deadline-confirmed').click();
-  await deadline.getByTestId('value-deadline').fill('20 April 2027');
+  // Confirm the deadline explicitly (it was only "ASAP") via its draft input + Confirm button
+  await deadline.getByTestId('draft-deadline').fill('20 April 2027');
+  await deadline.getByTestId('confirm-deadline').click();
+  await expect(deadline.getByTestId('value-deadline')).toHaveValue('20 April 2027');
   await expect(deadline.getByTestId('edited-deadline')).toBeVisible();
 
   // Checklist tab: auto-synced from the edited brief

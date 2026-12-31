@@ -29,6 +29,8 @@ import {
   buildChecklistText,
   buildHandoffPack,
   buildQuestionsText,
+  confirmField,
+  editFieldDraft,
   editFieldState,
   editFieldValue,
   initChecklist,
@@ -187,6 +189,16 @@ export function BriefReadyApp() {
 
   const handleFieldValueChange = useCallback(
     (key: FieldKey, value: string) => applyField(key, (field) => editFieldValue(field, value)),
+    [applyField]
+  );
+
+  const handleFieldDraftChange = useCallback(
+    (key: FieldKey, draft: string) => applyField(key, (field) => editFieldDraft(field, draft)),
+    [applyField]
+  );
+
+  const handleFieldConfirm = useCallback(
+    (key: FieldKey) => applyField(key, (field) => confirmField(field)),
     [applyField]
   );
 
@@ -366,6 +378,8 @@ export function BriefReadyApp() {
           checklist={workspace.checklist}
           questions={workspace.questions}
           onFieldValueChange={handleFieldValueChange}
+          onFieldDraftChange={handleFieldDraftChange}
+          onFieldConfirm={handleFieldConfirm}
           onFieldStateChange={handleFieldStateChange}
           onFieldReset={handleFieldReset}
           onChecklistChange={handleChecklistChange}

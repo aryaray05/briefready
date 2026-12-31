@@ -36,6 +36,8 @@ interface ReviewWorkspaceProps {
   checklist: ChecklistItem[];
   questions: QuestionItem[];
   onFieldValueChange: (key: FieldKey, value: string) => void;
+  onFieldDraftChange: (key: FieldKey, draft: string) => void;
+  onFieldConfirm: (key: FieldKey) => void;
   onFieldStateChange: (key: FieldKey, state: FieldState) => void;
   onFieldReset: (key: FieldKey) => void;
   onChecklistChange: (items: ChecklistItem[]) => void;
@@ -52,6 +54,8 @@ export function ReviewWorkspace({
   checklist,
   questions,
   onFieldValueChange,
+  onFieldDraftChange,
+  onFieldConfirm,
   onFieldStateChange,
   onFieldReset,
   onChecklistChange,
@@ -217,6 +221,8 @@ export function ReviewWorkspace({
                 activeKey={activeRange?.key ?? null}
                 onShowEvidence={showEvidence}
                 onValueChange={onFieldValueChange}
+                onDraftChange={onFieldDraftChange}
+                onConfirm={onFieldConfirm}
                 onStateChange={onFieldStateChange}
                 onReset={onFieldReset}
                 onCopy={() => onCopy('brief')}
