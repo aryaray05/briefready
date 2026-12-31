@@ -132,28 +132,31 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(page.getByText('1 of 10 done')).toBeVisible();
   await expect(checklistTexts.last()).toHaveValue('Send a welcome email with next steps');
 
-  // Questions tab: ranked by impact, top 3 marked
+  // Questions tab: ranked by impact, top 3 marked. Pages and Deadline are now
+  // Confirmed, so their questions have left the list (7 -> 5).
   await page.getByTestId('tab-questions').click();
   const questionItems = page.locator('ol[aria-label="Ranked client questions"] > li');
-  await expect(questionItems).toHaveCount(7);
-  await expect(questionItems.nth(0)).toContainText('Deadline');
+  await expect(questionItems).toHaveCount(5);
+  await expect(questionItems.nth(0)).toContainText('Features');
   await expect(questionItems.nth(0)).toContainText('Ask first');
   await expect(questionItems.nth(0)).toContainText('High impact');
-  await expect(questionItems.nth(1)).toContainText('Pages & scope');
+  await expect(questionItems.nth(1)).toContainText('Budget');
   await expect(questionItems.nth(1)).toContainText('Ask first');
-  await expect(questionItems.nth(2)).toContainText('Features');
+  await expect(questionItems.nth(2)).toContainText('Definition of done');
   await expect(questionItems.nth(2)).toContainText('Ask first');
   await expect(questionItems.nth(3)).not.toContainText('Ask first');
+  await expect(questionItems.filter({ hasText: 'Pages & scope' })).toHaveCount(0);
+  await expect(questionItems.filter({ hasText: 'Deadline' })).toHaveCount(0);
 
   // Edit the top question
   const firstQuestion = questionItems.nth(0).locator('textarea');
-  await firstQuestion.fill('What is the exact launch date you need to hit?');
+  await firstQuestion.fill('Which features must be ready on launch day?');
   await expect(questionItems.nth(0)).toContainText('Edited by you');
 
   // Add a custom question
   await page.getByTestId('question-new').fill('Do you already have a domain name?');
   await page.getByTestId('question-add').click();
-  await expect(questionItems).toHaveCount(8);
+  await expect(questionItems).toHaveCount(6);
   await expect(questionItems.last().locator('textarea')).toHaveValue('Do you already have a domain name?');
 
   // Copy brief (from the Brief tab)
@@ -186,8 +189,8 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(page.getByTestId('toast')).toContainText('Client questions copied');
   clip = await readClipboard(page);
   expect(clip).toContain('A few questions before we start (ordered by impact):');
-  expect(clip).toContain('1. What is the exact launch date you need to hit?');
-  expect(clip).toContain('8. Do you already have a domain name?');
+  expect(clip).toContain('1. Which features must be ready on launch day?');
+  expect(clip).toContain('6. Do you already have a domain name?');
 
   // Copy the full hand-off pack
   await page.getByTestId('copy-pack-header').click();
@@ -216,7 +219,7 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await page.getByTestId('tab-questions').click();
   await expect(
     page.locator('ol[aria-label="Ranked client questions"] > li').first().locator('textarea')
-  ).toHaveValue('What is the exact launch date you need to hit?');
+  ).toHaveValue('Which features must be ready on launch day?');
 
   // New request clears everything
   await page.getByTestId('header-new').click();

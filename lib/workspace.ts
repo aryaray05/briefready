@@ -159,6 +159,135 @@ export function editQuestionText(item: QuestionItem, text: string): QuestionItem
   return { ...item, text, edited: text.trim() !== item.originalText.trim() };
 }
 
+/**
+ * Question sync state:
+ *  - `questions` are the visible questions (list, count and every copy action).
+ *  - `archivedQuestions` keep auto questions hidden because their field became
+ *    Confirmed, so edited wording can come back if the field is reopened.
+ *  - `deletedQuestionKeys` remember auto questions the user removed for good.
+ */
+export interface QuestionSyncState {
+  questions: QuestionItem[];
+  archivedQuestions: QuestionItem[];
+  deletedQuestionKeys: FieldKey[];
+}
+
+export function initQuestionState(fields: BriefField[]): QuestionSyncState {
+  return { questions: initQuestions(fields), archivedQuestions: [], deletedQuestionKeys: [] };
+}
+
+/** Build the auto question for a field from its analysis question or its defaultQuestion. */
+export function questionFromField(field: Pick<EditableField, 'key' | 'label' | 'question' | 'defaultQuestion' | 'questionScore' | 'questionPriority' | 'impact'>): QuestionItem | null {
+  const text = (field.question.trim() || field.defaultQuestion.trim());
+  if (!text) return null;
+  return {
+    id: `auto-q-${field.key}`,
+    fieldKey: field.key,
+    fieldLabel: field.label,
+    text,
+    originalText: text,
+    edited: false,
+    score: field.questionScore,
+    impact: field.impact,
+    priority: field.questionPriority,
+  };
+}
+
+const FIELD_ORDER = new Map<FieldKey, number>(FIELD_KEYS.map((key, index) => [key, index]));
+
+/** Auto questions keep their impact order; custom questions stay at the end. */
+function sortQuestions(items: QuestionItem[], fields: Pick<EditableField, 'key' | 'questionRank'>[]): QuestionItem[] {
+  const rankByField = new Map(fields.map((f) => [f.key, f.questionRank]));
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const aCustom = Boolean(a.item.custom || !a.item.fieldKey);
+      const bCustom = Boolean(b.item.custom || !b.item.fieldKey);
+      if (aCustom !== bCustom) return aCustom ? 1 : -1;
+      if (!aCustom) {
+        const rankOf = (key: FieldKey) => {
+          const rank = rankByField.get(key) ?? 0;
+          return rank > 0 ? rank : 1000 + (FIELD_ORDER.get(key) ?? 0);
+        };
+        const diff = rankOf(a.item.fieldKey!) - rankOf(b.item.fieldKey!);
+        if (diff !== 0) return diff;
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.item);
+}
+
+/**
+ * Keep the question list in step with the edited brief fields:
+ *  - a Confirmed field removes its auto question (kept in the archive),
+ *  - an Unclear / Missing field restores the archived question (edited wording intact)
+ *    or creates one from the field's question / defaultQuestion,
+ *  - custom questions are never touched,
+ *  - a question the user deleted is never recreated.
+ */
+export function syncQuestions(state: QuestionSyncState, fields: EditableField[]): QuestionSyncState {
+  let questions = state.questions;
+  let archived = state.archivedQuestions;
+  const deleted = state.deletedQuestionKeys;
+
+  for (const field of fields) {
+    const key = field.key;
+    const autoIndex = questions.findIndex((q) => !q.custom && q.fieldKey === key);
+
+    if (field.state === 'confirmed') {
+      if (autoIndex >= 0) {
+        const removed = questions[autoIndex];
+        questions = [...questions.slice(0, autoIndex), ...questions.slice(autoIndex + 1)];
+        archived = [...archived.filter((q) => q.fieldKey !== key), removed];
+      }
+    } else if (!deleted.includes(key) && autoIndex < 0) {
+      const fromArchive = archived.find((q) => q.fieldKey === key);
+      const restored = fromArchive ?? questionFromField(field);
+      if (restored) {
+        questions = [...questions, restored];
+        archived = archived.filter((q) => q.fieldKey !== key);
+      }
+    }
+  }
+
+  // Only Confirmed fields can hold an archived question; everything else is visible or deleted.
+  archived = archived.filter((q) => {
+    if (!q.fieldKey || deleted.includes(q.fieldKey)) return false;
+    return fields.find((f) => f.key === q.fieldKey)?.state === 'confirmed';
+  });
+
+  return {
+    questions: sortQuestions(questions, fields),
+    archivedQuestions: archived,
+    deletedQuestionKeys: deleted,
+  };
+}
+
+/**
+ * Reconcile the visible list after the Questions tab edits, adds or removes items.
+ * Removing an auto question marks its field as deleted for good and drops any archived copy.
+ */
+export function applyQuestionChanges(state: QuestionSyncState, nextVisible: QuestionItem[]): QuestionSyncState {
+  const nextIds = new Set(nextVisible.map((q) => q.id));
+  const removed = state.questions.filter((q) => !nextIds.has(q.id));
+  let deleted = state.deletedQuestionKeys;
+  let archived = state.archivedQuestions;
+
+  for (const item of removed) {
+    if (item.custom || !item.fieldKey) continue;
+    const key = item.fieldKey;
+    if (!deleted.includes(key)) deleted = [...deleted, key];
+    archived = archived.filter((q) => q.fieldKey !== key);
+  }
+
+  return {
+    ...state,
+    questions: nextVisible,
+    archivedQuestions: archived,
+    deletedQuestionKeys: deleted,
+  };
+}
+
 export function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }

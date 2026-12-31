@@ -24,6 +24,7 @@ import type {
 import { cn, copyTextToClipboard } from '@/lib/utils';
 import {
   COPY_CONFIRM,
+  applyQuestionChanges,
   buildBriefText,
   buildChecklistText,
   buildHandoffPack,
@@ -31,21 +32,22 @@ import {
   editFieldState,
   editFieldValue,
   initChecklist,
-  initQuestions,
+  initQuestionState,
   isAnalysisResult,
   resetField,
   syncChecklist,
+  syncQuestions,
   toEditableFields,
   type CopyKind,
   type EditableField,
+  type QuestionSyncState,
 } from '@/lib/workspace';
 
 type Phase = 'input' | 'analyzing' | 'review';
 
-interface WorkspaceState {
+interface WorkspaceState extends QuestionSyncState {
   fields: EditableField[];
   checklist: ChecklistItem[];
-  questions: QuestionItem[];
 }
 
 interface ToastState {
@@ -142,7 +144,7 @@ export function BriefReadyApp() {
       setWorkspace({
         fields: toEditableFields(analysis.fields),
         checklist: initChecklist(analysis.fields),
-        questions: initQuestions(analysis.fields),
+        ...initQuestionState(analysis.fields),
       });
       setPhase('review');
       window.scrollTo({ top: 0 });
@@ -174,6 +176,7 @@ export function BriefReadyApp() {
         );
         return {
           ...current,
+          ...syncQuestions(current, nextFields),
           fields: nextFields,
           checklist: syncChecklist(current.checklist, current.fields, nextFields),
         };
@@ -203,7 +206,7 @@ export function BriefReadyApp() {
   }, []);
 
   const handleQuestionsChange = useCallback((items: QuestionItem[]) => {
-    setWorkspace((current) => (current ? { ...current, questions: items } : current));
+    setWorkspace((current) => (current ? { ...current, ...applyQuestionChanges(current, items) } : current));
   }, []);
 
   const handleCopy = useCallback(
