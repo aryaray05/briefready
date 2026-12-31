@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { analyzeRequest } from '../lib/analyzer';
 import type { FieldKey, FieldState } from '../lib/types';
 import {
+  SHARE_GREETING,
   applyQuestionChanges,
   buildBriefText,
   buildChecklistText,
+  buildEmailShareUrl,
   buildHandoffPack,
   buildQuestionsText,
+  buildShareMessage,
+  buildWhatsAppShareUrl,
   confirmField,
   countStates,
   draftValueOf,
@@ -714,5 +718,115 @@ describe('Task 7 — quote verdict', () => {
     const back = quoteVerdict(reopened);
     expect(back.ready).toBe(false);
     expect(back.openFields.map((f) => f.label)).toEqual(['Budget']);
+  });
+});
+
+describe('Task 9 — share the top three current questions', () => {
+  const HEDGED = 'We might need online payments. Launch ASAP. Also, maybe a blog and a contact form.';
+  const questions = [
+    { text: 'What exactly are we building?' },
+    { text: 'When do you need it live?' },
+    { text: 'How many pages do you need?' },
+    { text: 'What is your budget?' },
+    { text: 'Who is the site for?' },
+  ];
+
+  it('greets the client and numbers only the top three current questions', () => {
+    const message = buildShareMessage(questions);
+    const lines = message.split('\n');
+    expect(lines[0]).toBe(SHARE_GREETING);
+    expect(lines[0].length).toBeGreaterThan(4);
+    expect(lines.slice(1)).toEqual([
+      '1. What exactly are we building?',
+      '2. When do you need it live?',
+      '3. How many pages do you need?',
+    ]);
+    expect(message).not.toContain('What is your budget?');
+    expect(message).not.toContain('Who is the site for?');
+  });
+
+  it('includes every question when there are fewer than three, and handles none', () => {
+    expect(buildShareMessage(questions.slice(0, 2))).toBe(
+      `${SHARE_GREETING}\n1. What exactly are we building?\n2. When do you need it live?`
+    );
+    expect(buildShareMessage(questions.slice(0, 1))).toBe(`${SHARE_GREETING}\n1. What exactly are we building?`);
+    expect(buildShareMessage([])).toBe(SHARE_GREETING);
+  });
+
+  it('uses the current wording after edits, removals and custom additions', () => {
+    const res = analyzeRequest(HEDGED, { now: TEST_NOW });
+    const fields = toEditableFields(res.fields);
+    const qs = initQuestionState(res.fields);
+    const edited = qs.questions.map((q, index) =>
+      index === 0 ? { ...q, text: 'Which features must be ready on launch day?', edited: true } : q
+    );
+    const current = [
+      ...edited,
+      {
+        id: 'q-custom',
+        fieldKey: null,
+        fieldLabel: 'Custom question',
+        text: 'Do you already have a domain name?',
+        originalText: 'Do you already have a domain name?',
+        edited: false,
+        custom: true,
+        score: 0,
+        impact: 'Added by you',
+        priority: 'low' as const,
+      },
+    ];
+    const message = buildShareMessage(current);
+    expect(message).toContain('1. Which features must be ready on launch day?');
+    expect(message).toContain(`2. ${current[1].text}`);
+    expect(message).toContain(`3. ${current[2].text}`);
+    expect(message).not.toContain(current[3].text);
+    expect(message).not.toContain('Do you already have a domain name?');
+    expect(fields.length).toBe(9);
+  });
+
+  it('WhatsApp URL is https://wa.me/?text= with the greeting and top three questions URL-encoded', () => {
+    const message = buildShareMessage(questions);
+    const url = buildWhatsAppShareUrl(questions);
+    expect(url.startsWith('https://wa.me/?text=')).toBe(true);
+    expect(url).toBe(`https://wa.me/?text=${encodeURIComponent(message)}`);
+    expect(url).not.toContain(' ');
+    expect(url).not.toContain('\n');
+    expect(decodeURIComponent(url.slice('https://wa.me/?text='.length))).toBe(message);
+  });
+
+  it('email URL is a mailto: link with encoded subject and the same message as the body', () => {
+    const message = buildShareMessage(questions);
+    const url = buildEmailShareUrl(questions);
+    expect(url.startsWith('mailto:?subject=')).toBe(true);
+    const rest = url.slice('mailto:?subject='.length);
+    const [subject, body] = rest.split('&body=');
+    expect(subject.length).toBeGreaterThan(3);
+    expect(subject).not.toContain(' ');
+    expect(decodeURIComponent(subject)).toMatch(/question/i);
+    expect(decodeURIComponent(body)).toBe(message);
+    expect(url).not.toContain(' ');
+    expect(url).not.toContain('\n');
+  });
+
+  it('encodes characters that break URLs: &, ?, #, %, +, quotes and the rupee sign', () => {
+    const tricky = [
+      { text: 'Is the budget ₹50,000 & fixed? #1' },
+      { text: 'Do you need A+B or 100% custom?' },
+      { text: 'Contact "Priya" at priya@example.com?' },
+      { text: 'Never included?' },
+    ];
+    const message = buildShareMessage(tricky);
+    const wa = buildWhatsAppShareUrl(tricky);
+    const mail = buildEmailShareUrl(tricky);
+    const waText = wa.slice('https://wa.me/?text='.length);
+    expect(waText).not.toContain('#');
+    expect(waText).not.toContain('&');
+    expect(waText).not.toContain('?');
+    expect(waText).not.toContain('+');
+    expect(waText).not.toContain('"');
+    expect(decodeURIComponent(waText)).toBe(message);
+    const body = mail.slice(mail.indexOf('&body=') + '&body='.length);
+    expect(decodeURIComponent(body)).toBe(message);
+    expect(mail.slice('mailto:?subject='.length).split('&body=')[0]).not.toContain('&');
   });
 });

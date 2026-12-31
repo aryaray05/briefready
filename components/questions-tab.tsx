@@ -1,12 +1,17 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Copy, Plus, Trash2, Undo2 } from 'lucide-react';
+import { Copy, Mail, MessageCircle, Plus, Trash2, Undo2 } from 'lucide-react';
 import { AutoGrowTextarea } from '@/components/ui/auto-grow-textarea';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { PriorityBadge } from '@/components/ui/state-badge';
 import type { QuestionItem } from '@/lib/types';
-import { makeId } from '@/lib/workspace';
+import {
+  SHARE_QUESTION_LIMIT,
+  buildEmailShareUrl,
+  buildWhatsAppShareUrl,
+  makeId,
+} from '@/lib/workspace';
 import { cn } from '@/lib/utils';
 
 interface QuestionsTabProps {
@@ -17,6 +22,10 @@ interface QuestionsTabProps {
 
 export function QuestionsTab({ items, onChange, onCopy }: QuestionsTabProps) {
   const [newQuestion, setNewQuestion] = useState('');
+  // Share links always reflect the current list: top three questions after any edits or removals.
+  const canShare = items.length > 0;
+  const whatsAppUrl = buildWhatsAppShareUrl(items);
+  const emailUrl = buildEmailShareUrl(items);
 
   const handleText = (id: string, text: string) => {
     onChange(
@@ -70,13 +79,57 @@ export function QuestionsTab({ items, onChange, onCopy }: QuestionsTabProps) {
           <h3 className="text-lg font-semibold text-paper">Client questions</h3>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
             Ordered by impact: gaps that block scoping or pricing come first. Edit any question, remove it, or add
-            your own.
+            your own. Send on WhatsApp or email shares the top {SHARE_QUESTION_LIMIT} questions with a short
+            greeting.
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={onCopy} data-testid="copy-questions">
-          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-          Copy questions
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canShare ? (
+            <>
+              <a
+                href={whatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="share-whatsapp"
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Send on WhatsApp
+              </a>
+              <a href={emailUrl} data-testid="share-email" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                Send email
+              </a>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled
+                data-testid="share-whatsapp"
+                title="No open questions to send"
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Send on WhatsApp
+              </button>
+              <button
+                type="button"
+                disabled
+                data-testid="share-email"
+                title="No open questions to send"
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+              >
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                Send email
+              </button>
+            </>
+          )}
+          <Button variant="secondary" size="sm" onClick={onCopy} data-testid="copy-questions">
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            Copy questions
+          </Button>
+        </div>
       </div>
 
       {items.length === 0 ? (

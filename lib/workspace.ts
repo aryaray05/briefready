@@ -544,6 +544,34 @@ export function buildQuestionsText(items: QuestionItem[]): string {
   return ['A few questions before we start (ordered by impact):', ...items.map((q, i) => `${i + 1}. ${q.text}`)].join('\n') + '\n';
 }
 
+/** Short greeting that opens a WhatsApp / email share message. */
+export const SHARE_GREETING = 'Hi! A few quick questions before we start:';
+export const SHARE_QUESTION_LIMIT = 3;
+
+/**
+ * Greeting plus the top three current questions. Uses the list as it stands right now:
+ * edited wording, removed questions and the impact order are all reflected.
+ */
+export function buildShareMessage(items: Pick<QuestionItem, 'text'>[]): string {
+  const top = items
+    .slice(0, SHARE_QUESTION_LIMIT)
+    .map((item) => item.text.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  if (top.length === 0) return SHARE_GREETING;
+  return [SHARE_GREETING, ...top.map((text, index) => `${index + 1}. ${text}`)].join('\n');
+}
+
+/** https://wa.me/?text=… with the greeting and top three questions URL-encoded. */
+export function buildWhatsAppShareUrl(items: Pick<QuestionItem, 'text'>[]): string {
+  return `https://wa.me/?text=${encodeURIComponent(buildShareMessage(items))}`;
+}
+
+/** mailto:?subject=…&body=… with the same greeting and top three questions URL-encoded. */
+export function buildEmailShareUrl(items: Pick<QuestionItem, 'text'>[]): string {
+  const subject = 'A few questions before we start';
+  return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildShareMessage(items))}`;
+}
+
 export interface HandoffPackInput {
   fields: EditableField[];
   checklist: ChecklistItem[];

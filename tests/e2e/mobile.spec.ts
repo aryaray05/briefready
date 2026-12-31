@@ -70,6 +70,17 @@ test('mobile: brief first, request collapsed and opened by tapping a quote, no h
   await page.getByTestId('checklist-add').click();
   await expect(page.getByTestId('tab-checklist')).toContainText('0/9');
 
+  // Task 9: Questions tab share links are reachable and nothing overflows at 390px
+  await page.getByTestId('tab-questions').click();
+  await expect(page.getByTestId('share-whatsapp')).toBeVisible();
+  await expect(page.getByTestId('share-email')).toBeVisible();
+  const shareHref = await page.getByTestId('share-whatsapp').getAttribute('href');
+  expect(shareHref).toContain('https://wa.me/?text=');
+  const questionsOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth
+  );
+  expect(questionsOverflow).toBeLessThanOrEqual(1);
+
   // Back to edit request via the icon-only header button
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByTestId('header-edit-mobile').click();
