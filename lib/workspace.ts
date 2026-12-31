@@ -2,13 +2,15 @@ import type {
   AnalysisResult,
   BriefField,
   ChecklistItem,
+  Evidence,
   FieldKey,
   FieldState,
   QuestionItem,
   QuestionPriority,
 } from './types';
 import { FIELD_KEYS } from './types';
-import { TO_BE_CONFIRMED } from './values';
+import { capFirst, cleanPhrase, stripArticle } from './text';
+import { TO_BE_CONFIRMED, assetsFromText, humaniseQuote } from './values';
 
 export type CopyKind = 'brief' | 'checklist' | 'questions' | 'pack';
 
@@ -116,41 +118,157 @@ export function countStates(fields: Pick<BriefField, 'state'>[]): { confirmed: n
 /* Checklist                                                           */
 /* ------------------------------------------------------------------ */
 
-export function checklistTextForField(field: Pick<BriefField, 'state' | 'label' | 'value'>): string {
-  if (field.state === 'confirmed') {
-    return `${field.label}: ${field.value.trim() || TO_BE_CONFIRMED}`;
-  }
-  return `Confirm ${field.label.toLowerCase()} — ${field.state === 'unclear' ? 'needs clarification' : 'not mentioned'}`;
+/**
+ * The deliverables checklist is rebuilt from the four delivery fields only:
+ * the product (deliverable), each page, each feature and each asset.
+ * Style, deadline, budget, sign-off and audience are never checklist rows.
+ */
+export type DeliverableSource = Pick<BriefField, 'key' | 'state' | 'value' | 'evidence'>;
+
+export const EMPTY_DELIVERABLES_ID = 'auto-confirm-delivery';
+export const EMPTY_DELIVERABLES_TEXT = 'Confirm what is being delivered';
+
+const DELIVERABLE_KEYS: FieldKey[] = ['deliverable', 'pages', 'features', 'content'];
+const TO_CONFIRM = '(to confirm)';
+const FROM_CLIENT = '(from client)';
+const YOU_WRITE = '(you write)';
+
+/** Split a list on commas, "+", semicolons and line breaks. */
+function splitDeliverableList(value: string): string[] {
+  return value
+    .split(/[,+;\n]+/)
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
 }
 
-export function initChecklist(fields: BriefField[]): ChecklistItem[] {
-  return fields.map((f) => ({
-    id: `auto-${f.key}`,
-    text: checklistTextForField(f),
-    checked: false,
-    fieldKey: f.key,
-  }));
+function unclearQuotesOf(field: Pick<DeliverableSource, 'evidence'>): string[] {
+  const quotes = field.evidence
+    .filter((ev) => ev.state === 'unclear')
+    .map((ev) => ev.quote.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  return Array.from(new Set(quotes));
+}
+
+/** Clean an asset chunk such as "writes the copy", "supplies logo" or "already has photos". */
+function assetLabelFromChunk(raw: string): string {
+  const cleaned = raw
+    .replace(
+      /^(?:writes?|supplies?|provides?|sends?|shares?|owns?|already\s+has|has|have|will\s+(?:send|provide|share|supply))\s+/i,
+      ''
+    )
+    .trim();
+  const found = assetsFromText(cleaned);
+  if (found.length > 0) return capFirst(found[0]);
+  return capFirst(cleanPhrase(stripArticle(cleaned)));
+}
+
+function deliverableRowsFor(field: DeliverableSource): string[] {
+  const value = field.value.replace(/\s+/g, ' ').trim();
+
+  switch (field.key) {
+    case 'deliverable': {
+      if (field.state === 'confirmed') {
+        if (!value || value === TO_BE_CONFIRMED) return [];
+        return splitDeliverableList(value).map((part) => capFirst(part));
+      }
+      if (field.state === 'unclear') {
+        return unclearQuotesOf(field).map((quote) => `${humaniseQuote('deliverable', quote)} ${TO_CONFIRM}`);
+      }
+      return [];
+    }
+    case 'pages': {
+      if (field.state === 'confirmed') {
+        if (!value || value === TO_BE_CONFIRMED) return [];
+        // "5 pages: Home, Menu, …" lists the pages after the count.
+        const list = value.replace(/^\d+\s*(?:pages?|screens?)\s*[:\-–—]\s*/i, '');
+        return splitDeliverableList(list).map((part) => capFirst(part));
+      }
+      if (field.state === 'unclear') {
+        return unclearQuotesOf(field).map((quote) => `${humaniseQuote('pages', quote)} ${TO_CONFIRM}`);
+      }
+      return [];
+    }
+    case 'features': {
+      if (field.state === 'confirmed') {
+        if (!value || value === TO_BE_CONFIRMED) return [];
+        return splitDeliverableList(value).map((part) => capFirst(part));
+      }
+      if (field.state === 'unclear') {
+        return unclearQuotesOf(field).map((quote) => `${humaniseQuote('features', quote)} ${TO_CONFIRM}`);
+      }
+      return [];
+    }
+    case 'content': {
+      if (field.state === 'confirmed') {
+        if (!value || value === TO_BE_CONFIRMED) return [];
+        const youWrite = value.match(/^you\s+write\s+(.+)$/i);
+        if (youWrite) {
+          return splitDeliverableList(youWrite[1]).map((chunk) => `${assetLabelFromChunk(chunk)} ${YOU_WRITE}`);
+        }
+        const client = value.match(/^client\s+(.+)$/i);
+        if (client) {
+          return splitDeliverableList(client[1]).map((chunk) => `${assetLabelFromChunk(chunk)} ${FROM_CLIENT}`);
+        }
+        return splitDeliverableList(value).map((chunk) => assetLabelFromChunk(chunk));
+      }
+      if (field.state === 'unclear') {
+        const quotes = unclearQuotesOf(field);
+        const assets: string[] = [];
+        for (const quote of quotes) {
+          for (const asset of assetsFromText(quote)) {
+            if (!assets.includes(asset)) assets.push(asset);
+          }
+        }
+        if (assets.length > 0) return assets.map((asset) => `${capFirst(asset)} ${TO_CONFIRM}`);
+        return quotes.map((quote) => `${capFirst(cleanPhrase(quote))} ${TO_CONFIRM}`);
+      }
+      return [];
+    }
+    default:
+      return [];
+  }
+}
+
+/** Build the deliverables checklist from scratch (product → pages → features → assets). */
+export function buildDeliverables(fields: DeliverableSource[]): ChecklistItem[] {
+  const items: ChecklistItem[] = [];
+  for (const key of DELIVERABLE_KEYS) {
+    const field = fields.find((f) => f.key === key);
+    if (!field) continue;
+    deliverableRowsFor(field).forEach((text, index) => {
+      items.push({ id: `auto-${key}-${index}`, text, checked: false, fieldKey: key });
+    });
+  }
+  if (items.length === 0) {
+    return [{ id: EMPTY_DELIVERABLES_ID, text: EMPTY_DELIVERABLES_TEXT, checked: false, fieldKey: null }];
+  }
+  return items;
+}
+
+export function initChecklist(fields: DeliverableSource[]): ChecklistItem[] {
+  return buildDeliverables(fields);
 }
 
 /**
- * Keep auto-generated checklist rows in step with edited brief fields.
- * Rows the user typed over or added themselves are left untouched.
+ * Keep the deliverables checklist in step with edited brief fields:
+ *  - auto rows are rebuilt from the product, pages, features and assets,
+ *  - ticks survive, and a row the user typed over keeps its wording,
+ *  - custom rows added by the user are always kept, at the end.
  */
-export function syncChecklist(items: ChecklistItem[], prevFields: EditableField[], nextFields: EditableField[]): ChecklistItem[] {
-  const changed = new Map<FieldKey, EditableField>();
-  for (const next of nextFields) {
-    const prev = prevFields.find((f) => f.key === next.key);
-    if (prev && (prev.state !== next.state || prev.value !== next.value)) {
-      changed.set(next.key, next);
-    }
-  }
-  if (changed.size === 0) return items;
-  return items.map((item) => {
-    if (!item.fieldKey || item.custom || item.edited) return item;
-    const nextField = changed.get(item.fieldKey);
-    if (!nextField) return item;
-    return { ...item, text: checklistTextForField(nextField) };
+export function syncChecklist(
+  items: ChecklistItem[],
+  _prevFields: DeliverableSource[],
+  nextFields: DeliverableSource[]
+): ChecklistItem[] {
+  const desired = buildDeliverables(nextFields);
+  const existing = new Map(items.map((item) => [item.id, item]));
+  const merged = desired.map((row) => {
+    const old = existing.get(row.id);
+    if (!old) return row;
+    return { ...old, text: old.edited ? old.text : row.text, fieldKey: row.fieldKey };
   });
+  const custom = items.filter((item) => item.custom === true);
+  return [...merged, ...custom];
 }
 
 /* ------------------------------------------------------------------ */
@@ -391,7 +509,10 @@ export function buildBriefText(fields: EditableField[], originalText = ''): stri
 
 export function buildChecklistText(items: ChecklistItem[]): string {
   const done = items.filter((i) => i.checked).length;
-  return [`DELIVERY CHECKLIST (${done}/${items.length} done)`, ...items.map((i) => `[${i.checked ? 'x' : ' '}] ${i.text}`)].join('\n') + '\n';
+  return [
+    `DELIVERABLES CHECKLIST (${done}/${items.length} done)`,
+    ...items.map((i) => `[${i.checked ? 'x' : ' '}] ${i.text}`),
+  ].join('\n') + '\n';
 }
 
 export function buildQuestionsText(items: QuestionItem[]): string {
@@ -416,8 +537,8 @@ export function buildHandoffPack(input: HandoffPackInput): string {
     '==============',
     buildBriefText(input.fields, input.originalText).trim(),
     '',
-    '2. DELIVERY CHECKLIST',
-    '=====================',
+    '2. DELIVERABLES CHECKLIST',
+    '==========================',
     buildChecklistText(input.checklist).trim(),
     '',
     '3. CLIENT QUESTIONS',

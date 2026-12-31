@@ -17,6 +17,7 @@ import {
   initQuestionState,
   isFieldEdited,
   resetField,
+  syncChecklist,
   syncQuestions,
   toEditableFields,
   type EditableField,
@@ -387,5 +388,260 @@ describe('Task 5 — grouped brief and clean client-sendable copy', () => {
     expect(pack).not.toContain('Why:');
     expect(pack).toContain('Original request:');
     expect(pack).toContain(`"${res.originalText.trim()}"`);
+  });
+});
+
+const CLEAR_STORE =
+  'We need a 6-page online store for our coffee brand by 15 March 2027 with a budget of $4,500. It needs product pages, a cart and checkout, and online payments. We will send product photos and our logo. Sign-off when orders can be placed and paid for.';
+
+const HEDGED_PAYMENTS =
+  'We might need online payments. Launch ASAP. Also, maybe a blog and a contact form.';
+
+function texts(items: { text: string }[]): string[] {
+  return items.map((i) => i.text);
+}
+
+describe('Task 6 — Deliverables checklist', () => {
+  it('Bakery rows are exactly: Website; Online ordering (to confirm); Photos (from client); Logo (from client)', () => {
+    const res = analyzeRequest(BAKERY, { now: TEST_NOW });
+    const items = initChecklist(res.fields);
+    expect(texts(items)).toEqual([
+      'Website',
+      'Online ordering (to confirm)',
+      'Photos (from client)',
+      'Logo (from client)',
+    ]);
+    // No rows for budget, deadline, style, audience or sign-off.
+    for (const item of items) {
+      expect(item.text).not.toMatch(/budget|deadline|audience|sign-?off|definition of done|style|design/i);
+    }
+  });
+
+  it('Clear store: one row per product, page, feature and asset, with no deadline/budget/sign-off rows', () => {
+    const res = analyzeRequest(CLEAR_STORE, { now: TEST_NOW });
+    const items = initChecklist(res.fields);
+    expect(texts(items)).toEqual([
+      'Online store',
+      '6 pages',
+      'Product pages',
+      'Cart',
+      'Checkout',
+      'Online payments',
+      'Photos (from client)',
+      'Logo (from client)',
+    ]);
+    for (const item of items) {
+      expect(item.text).not.toMatch(/budget|\$4,500|deadline|15 March|sign-?off|audience|style/i);
+    }
+    expect(items.every((item) => item.fieldKey !== 'budget' && item.fieldKey !== 'deadline')).toBe(true);
+    expect(items.every((item) => item.fieldKey !== 'signoff' && item.fieldKey !== 'audience')).toBe(true);
+  });
+
+  it('splits lists on commas and "+", including pages typed as a list', () => {
+    const { res, fields } = setup();
+    const shaped = fields.map((f) => {
+      if (f.key === 'deliverable') return editFieldValue(f, 'Website + Booking app');
+      if (f.key === 'pages') return confirmField(editFieldDraft(f, '5 pages: Home, Menu, About, Contact + Order online'));
+      if (f.key === 'features') return editFieldValue(editFieldState(f, 'confirmed'), 'Online ordering, Contact form + Blog');
+      return f;
+    });
+    const items = initChecklist(shaped);
+    expect(texts(items)).toEqual([
+      'Website',
+      'Booking app',
+      'Home',
+      'Menu',
+      'About',
+      'Contact',
+      'Order online',
+      'Online ordering',
+      'Contact form',
+      'Blog',
+      'Photos (from client)',
+      'Logo (from client)',
+    ]);
+    expect(res.fields.length).toBe(9);
+  });
+
+  it('marks unclear deliverables, pages and features with "(to confirm)"', () => {
+    const hedged = analyzeRequest(HEDGED_PAYMENTS, { now: TEST_NOW });
+    expect(texts(initChecklist(hedged.fields))).toEqual([
+      'Online payments (to confirm)',
+      'Blog (to confirm)',
+      'Contact form (to confirm)',
+    ]);
+
+    const fitness = analyzeRequest(
+      "We're thinking about a mobile app for our gym members. Maybe class booking and push notifications, but not sure yet. We'd like it launched soon and we don't have a budget range yet. We can share our logo and photos.",
+      { now: TEST_NOW }
+    );
+    expect(texts(initChecklist(fitness.fields))).toEqual([
+      'Mobile app (to confirm)',
+      'Class booking (to confirm)',
+      'Push notifications (to confirm)',
+      'Logo (from client)',
+      'Photos (from client)',
+    ]);
+
+    const conference = analyzeRequest(
+      "We want a landing page for our conference. It needs a few pages maybe, plus a speaker section and sponsor logos. Launch in May. We need it cheap. We'll write the copy. Sign-off when ticket buttons work.",
+      { now: TEST_NOW }
+    );
+    expect(texts(initChecklist(conference.fields))).toEqual([
+      'Landing page',
+      'A few pages (to confirm)',
+      'Speaker section',
+      'Sponsor logos',
+      'Copy (from client)',
+    ]);
+  });
+
+  it('handles client-owned, client-written and builder-written assets', () => {
+    const course = analyzeRequest(
+      'We need an 8-page course website for our design school, aimed at busy professionals who want to upskill. The site needs a course catalogue, checkout and student login. We already have a logo, photos and copy. It should feel modern and playful. Our budget is ₹40,000. Launch by 10 June 2027. Sign-off when students can enrol and pay.',
+      { now: TEST_NOW }
+    );
+    expect(texts(initChecklist(course.fields))).toEqual([
+      'Website',
+      '8 pages',
+      'Course catalogue',
+      'Checkout',
+      'Student login',
+      'Photos (from client)',
+      'Logo (from client)',
+      'Copy (from client)',
+    ]);
+
+    const { res, fields } = setup();
+    const builderWrites = fields.map((f) => (f.key === 'content' ? { ...f, value: 'You write the copy' } : f));
+    expect(texts(initChecklist(builderWrites))).toEqual([
+      'Website',
+      'Online ordering (to confirm)',
+      'Copy (you write)',
+    ]);
+    expect(res.originalText.length).toBeGreaterThan(0);
+
+    // Unclear content quotes mention assets to confirm.
+    const lawfirm = analyzeRequest(
+      "We do not need an online store. We need a 5-page website for our law firm. It must not include a blog. We can't send photos or copy. Deadline is 15 January 2027. Our budget is between $2,000 and $3,000. Sign-off when contact details and privacy policy are live. Audience is small business owners.",
+      { now: TEST_NOW }
+    );
+    expect(texts(initChecklist(lawfirm.fields))).toContain('Photos (to confirm)');
+    expect(texts(initChecklist(lawfirm.fields))).toContain('Copy (to confirm)');
+    expect(texts(initChecklist(lawfirm.fields))).toContain('Website');
+    expect(texts(initChecklist(lawfirm.fields))).toContain('5 pages');
+  });
+
+  it('shows one row "Confirm what is being delivered" when nothing is known, replaced once something is confirmed', () => {
+    const { fields } = setup();
+    const nothingKnown: EditableField[] = fields.map((f) =>
+      ['deliverable', 'pages', 'features', 'content'].includes(f.key)
+        ? { ...f, state: 'missing' as const, value: TO_BE_CONFIRMED, evidence: [] }
+        : f
+    );
+    const items = initChecklist(nothingKnown);
+    expect(texts(items)).toEqual(['Confirm what is being delivered']);
+
+    const withDeliverable = nothingKnown.map((f) =>
+      f.key === 'deliverable' ? confirmField(editFieldDraft(f, 'Website')) : f
+    );
+    const synced = syncChecklist(items, nothingKnown, withDeliverable);
+    expect(texts(synced)).toEqual(['Website']);
+  });
+
+  it('syncing keeps ticks, inline edits and custom rows while brief edits flow through', () => {
+    const { res, fields } = setup();
+    let items = initChecklist(res.fields);
+    expect(texts(items)).toEqual([
+      'Website',
+      'Online ordering (to confirm)',
+      'Photos (from client)',
+      'Logo (from client)',
+    ]);
+
+    items = items.map((item) => {
+      if (item.id === 'auto-deliverable-0') return { ...item, checked: true };
+      if (item.id === 'auto-content-0') return { ...item, text: 'Photos (we will shoot)', edited: true };
+      return item;
+    });
+    items = [
+      ...items,
+      { id: 'chk-custom-1', text: 'Send welcome email', checked: false, fieldKey: null, custom: true },
+    ];
+
+    // Confirm Features in the brief: unclear feature row is replaced by the confirmed list.
+    const next = fields.map((f) =>
+      f.key === 'features' ? editFieldValue(editFieldState(f, 'confirmed'), 'Online ordering, Contact form') : f
+    );
+    let synced = syncChecklist(items, fields, next);
+    expect(texts(synced)).toEqual([
+      'Website',
+      'Online ordering',
+      'Contact form',
+      'Photos (we will shoot)',
+      'Logo (from client)',
+      'Send welcome email',
+    ]);
+    expect(synced.find((i) => i.id === 'auto-deliverable-0')?.checked).toBe(true);
+    expect(synced.find((i) => i.id === 'auto-content-0')?.edited).toBe(true);
+    expect(synced.find((i) => i.id === 'auto-content-0')?.text).toBe('Photos (we will shoot)');
+    expect(synced.find((i) => i.id === 'chk-custom-1')?.custom).toBe(true);
+    expect(synced.at(-1)?.id).toBe('chk-custom-1');
+
+    // Confirm Pages: each page becomes a row, inserted before features.
+    const next2 = next.map((f) =>
+      f.key === 'pages' ? confirmField(editFieldDraft(f, 'Home, Menu, About')) : f
+    );
+    synced = syncChecklist(synced, next, next2);
+    expect(texts(synced)).toEqual([
+      'Website',
+      'Home',
+      'Menu',
+      'About',
+      'Online ordering',
+      'Contact form',
+      'Photos (we will shoot)',
+      'Logo (from client)',
+      'Send welcome email',
+    ]);
+    expect(synced.find((i) => i.id === 'auto-deliverable-0')?.checked).toBe(true);
+
+    // An inline edit on an auto row survives later brief edits; new rows still flow through.
+    const editedFeatures = synced.map((i) =>
+      i.id === 'auto-features-0' ? { ...i, text: 'Online ordering only', edited: true, checked: true } : i
+    );
+    const next3 = next2.map((f) =>
+      f.key === 'features' ? editFieldValue(f, 'Online ordering, Contact form, Blog') : f
+    );
+    const synced3 = syncChecklist(editedFeatures, next2, next3);
+    expect(synced3.filter((i) => i.fieldKey === 'features').map((i) => i.text)).toEqual([
+      'Online ordering only',
+      'Contact form',
+      'Blog',
+    ]);
+    expect(synced3.find((i) => i.id === 'auto-features-0')?.checked).toBe(true);
+    expect(synced3.at(-1)?.id).toBe('chk-custom-1');
+  });
+
+  it('copy text is titled DELIVERABLES CHECKLIST and the full pack uses the new name', () => {
+    const { res, fields } = setup();
+    const items = initChecklist(res.fields).map((i) =>
+      i.id === 'auto-deliverable-0' ? { ...i, checked: true } : i
+    );
+    const text = buildChecklistText(items);
+    expect(text).toContain('DELIVERABLES CHECKLIST (1/4 done)');
+    expect(text).toContain('[x] Website');
+    expect(text).toContain('[ ] Online ordering (to confirm)');
+    expect(text).toContain('[ ] Photos (from client)');
+    expect(text).not.toContain('DELIVERY CHECKLIST');
+
+    const pack = buildHandoffPack({
+      fields,
+      checklist: items,
+      questions: [],
+      originalText: res.originalText,
+    });
+    expect(pack).toContain('2. DELIVERABLES CHECKLIST');
+    expect(pack).not.toContain('2. DELIVERY CHECKLIST');
   });
 });

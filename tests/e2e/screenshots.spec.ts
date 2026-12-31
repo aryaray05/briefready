@@ -57,8 +57,8 @@ test('capture product screenshots', async ({ browser }) => {
   await page.screenshot({ path: `${SHOTS}/05-review-edited.png` });
 
   await page.getByTestId('tab-checklist').click();
-  await page.getByTestId('check-auto-deliverable').check();
-  await page.getByTestId('check-auto-content').check();
+  await page.getByTestId('check-auto-deliverable-0').check();
+  await page.getByTestId('check-auto-content-0').check();
   await page.getByTestId('checklist-new').fill('Send a welcome email with next steps');
   await page.getByTestId('checklist-add').click();
   await page.waitForTimeout(400);

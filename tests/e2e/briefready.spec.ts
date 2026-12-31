@@ -129,19 +129,38 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(deadline.getByTestId('value-deadline')).toHaveValue('20 April 2027');
   await expect(deadline.getByTestId('edited-deadline')).toBeVisible();
 
-  // Checklist tab: auto-synced from the edited brief
+  // Deliverables checklist tab: one row per thing to hand over, auto-synced from
+  // the edited brief. Pages were typed as a list (5 rows), Features is Unclear
+  // ("(to confirm)"), Content is two client assets — 9 rows, none for budget or deadline.
   await page.getByTestId('tab-checklist').click();
   await expect(page.getByTestId('tab-checklist')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Deliverables checklist' })).toBeVisible();
   await expect(page.getByTestId('tab-checklist')).toContainText('0/9');
-  await expect(page.getByTestId('checklist-text-auto-pages')).toHaveValue(
-    'Pages & scope: 5 pages: Home, Menu, About, Contact, Order online'
+  const checklistTexts = page.locator('textarea[data-testid^="checklist-text-"]');
+  await expect(checklistTexts).toHaveCount(9);
+  const checklistValues = await checklistTexts.evaluateAll((nodes) =>
+    nodes.map((n) => (n as HTMLTextAreaElement).value)
   );
-  await expect(page.getByTestId('checklist-text-auto-deliverable')).toHaveValue('Deliverable: Website');
-  await expect(page.getByTestId('checklist-text-auto-features')).toHaveValue(
-    'Confirm features — needs clarification'
-  );
+  expect(checklistValues).toEqual([
+    'Website',
+    'Home',
+    'Menu',
+    'About',
+    'Contact',
+    'Order online',
+    'Online ordering (to confirm)',
+    'Photos (from client)',
+    'Logo (from client)',
+  ]);
+  await expect(page.getByTestId('checklist-text-auto-deliverable-0')).toHaveValue('Website');
+  await expect(page.getByTestId('checklist-text-auto-pages-0')).toHaveValue('Home');
+  await expect(page.getByTestId('checklist-text-auto-features-0')).toHaveValue('Online ordering (to confirm)');
+  await expect(page.getByTestId('checklist-text-auto-content-0')).toHaveValue('Photos (from client)');
+  await expect(page.getByTestId('checklist-text-auto-content-1')).toHaveValue('Logo (from client)');
+  await expect(page.locator('[data-testid^="checklist-item-auto-budget"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="checklist-item-auto-deadline"]')).toHaveCount(0);
 
-  await page.getByTestId('check-auto-deliverable').check();
+  await page.getByTestId('check-auto-deliverable-0').check();
   await expect(page.getByText('1 of 9 done')).toBeVisible();
   await expect(page.getByTestId('tab-checklist')).toContainText('1/9');
 
@@ -149,7 +168,6 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await page.getByTestId('checklist-new').fill('Send a welcome email with next steps');
   await page.getByTestId('checklist-add').click();
   await expect(page.getByTestId('checklist-new')).toHaveValue('');
-  const checklistTexts = page.locator('textarea[data-testid^="checklist-text-"]');
   await expect(checklistTexts).toHaveCount(10);
   await expect(checklistTexts.last()).toHaveValue('Send a welcome email with next steps');
   await expect(page.getByText('1 of 10 done')).toBeVisible();
@@ -221,10 +239,14 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await page.getByTestId('copy-checklist').click();
   await expect(page.getByTestId('toast')).toContainText('Checklist copied');
   clip = await readClipboard(page);
-  expect(clip).toContain('DELIVERY CHECKLIST (1/10 done)');
-  expect(clip).toContain('[x] Deliverable: Website');
-  expect(clip).toContain('[ ] Pages & scope: 5 pages: Home, Menu, About, Contact, Order online');
+  expect(clip).toContain('DELIVERABLES CHECKLIST (1/10 done)');
+  expect(clip).toContain('[x] Website');
+  expect(clip).toContain('[ ] Home');
+  expect(clip).toContain('[ ] Online ordering (to confirm)');
+  expect(clip).toContain('[ ] Photos (from client)');
+  expect(clip).toContain('[ ] Logo (from client)');
   expect(clip).toContain('[ ] Send a welcome email with next steps');
+  expect(clip).not.toContain('DELIVERY CHECKLIST');
 
   // Copy questions
   await page.getByTestId('tab-questions').click();
@@ -241,7 +263,7 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   clip = await readClipboard(page);
   expect(clip).toContain('BRIEFREADY — HAND-OFF PACK');
   expect(clip).toContain('1. DRAFT BRIEF');
-  expect(clip).toContain('2. DELIVERY CHECKLIST');
+  expect(clip).toContain('2. DELIVERABLES CHECKLIST');
   expect(clip).toContain('3. CLIENT QUESTIONS');
   // The original request now lives inside the clean brief (no separate fourth section)
   expect(clip).toContain(`Original request:\n"${BAKERY}"`);

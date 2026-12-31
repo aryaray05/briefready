@@ -39,7 +39,7 @@ test('mobile: paste, review, highlight, edit and copy without horizontal overflo
   await page.getByTestId('tab-checklist').click();
   await page.getByTestId('checklist-new').fill('Mobile task');
   await page.getByTestId('checklist-add').click();
-  await expect(page.getByTestId('tab-checklist')).toContainText('0/10');
+  await expect(page.getByTestId('tab-checklist')).toContainText('0/9');
 
   // Back to edit request via the icon-only header button
   await page.evaluate(() => window.scrollTo(0, 0));

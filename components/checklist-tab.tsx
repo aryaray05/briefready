@@ -27,7 +27,7 @@ export function ChecklistTab({ items, onChange, onCopy }: ChecklistTabProps) {
   const handleText = (id: string, text: string) => {
     onChange(
       items.map((item) =>
-        item.id === id ? { ...item, text, edited: item.fieldKey ? true : item.edited } : item
+        item.id === id ? { ...item, text, edited: item.custom ? item.edited : true } : item
       )
     );
   };
@@ -51,10 +51,10 @@ export function ChecklistTab({ items, onChange, onCopy }: ChecklistTabProps) {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-paper">Delivery checklist</h3>
+          <h3 className="text-lg font-semibold text-paper">Deliverables checklist</h3>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
-            Built from the brief. Tick items off as you go — edits to the brief flow through automatically unless
-            you have customised a line.
+            One row per thing to hand over — the product, each page, each feature and each asset. Tick items off
+            as you go; edits to the brief flow through automatically unless you have customised a line.
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={onCopy} data-testid="copy-checklist">
@@ -72,7 +72,7 @@ export function ChecklistTab({ items, onChange, onCopy }: ChecklistTabProps) {
         </div>
         <div
           role="progressbar"
-          aria-label="Checklist progress"
+          aria-label="Deliverables checklist progress"
           aria-valuemin={0}
           aria-valuemax={total}
           aria-valuenow={done}
@@ -88,10 +88,10 @@ export function ChecklistTab({ items, onChange, onCopy }: ChecklistTabProps) {
 
       {total === 0 ? (
         <div className="mt-4 rounded-2xl border border-dashed border-edge bg-card/60 px-5 py-8 text-center">
-          <p className="text-sm text-muted">Your checklist is empty. Add your own task below.</p>
+          <p className="text-sm text-muted">Nothing to hand over yet. Add your own deliverable below.</p>
         </div>
       ) : (
-        <ul className="mt-4 space-y-2" aria-label="Checklist items">
+        <ul className="mt-4 space-y-2" aria-label="Deliverables checklist items">
           {items.map((item) => (
             <li
               key={item.id}
@@ -146,14 +146,14 @@ export function ChecklistTab({ items, onChange, onCopy }: ChecklistTabProps) {
 
       <form onSubmit={handleAdd} className="mt-4 flex flex-col gap-2 sm:flex-row">
         <label htmlFor="new-checklist-item" className="sr-only">
-          Add a checklist item
+          Add a deliverables checklist item
         </label>
         <input
           id="new-checklist-item"
           value={newItem}
           onChange={(event) => setNewItem(event.target.value)}
           maxLength={160}
-          placeholder="Add your own task…"
+          placeholder="Add your own deliverable…"
           data-testid="checklist-new"
           className="h-11 min-w-0 flex-1 rounded-xl border border-edge bg-panel px-3.5 text-sm text-paper outline-none transition-colors placeholder:text-muted/50 focus:border-accent/70 focus:ring-2 focus:ring-accent/25"
         />
