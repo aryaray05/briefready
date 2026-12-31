@@ -3,6 +3,8 @@ import { analyzeRequest } from '../lib/analyzer';
 import type { FieldKey, FieldState } from '../lib/types';
 import {
   applyQuestionChanges,
+  buildBriefText,
+  buildChecklistText,
   buildHandoffPack,
   buildQuestionsText,
   confirmField,
@@ -11,6 +13,7 @@ import {
   editFieldDraft,
   editFieldState,
   editFieldValue,
+  initChecklist,
   initQuestionState,
   isFieldEdited,
   resetField,
@@ -291,5 +294,98 @@ describe('Task 4 — Unclear and Missing fields use a draft input + Confirm', ()
     expect(reset.draft).toBeUndefined();
     expect(draftValueOf(reset)).toBe('');
     expect(isFieldEdited(reset)).toBe(false);
+  });
+});
+
+describe('Task 5 — grouped brief and clean client-sendable copy', () => {
+  it('groups fields under the three exact headings in order and ends with the quoted original request', () => {
+    const { fields, res } = setup();
+    const brief = buildBriefText(fields, res.originalText);
+    const iConfirmed = brief.indexOf('Confirmed requirements');
+    const iUnclear = brief.indexOf('Unclear wording');
+    const iMissing = brief.indexOf('Decisions still missing');
+    const iOriginal = brief.indexOf('Original request');
+    expect(iConfirmed).toBeGreaterThanOrEqual(0);
+    expect(iUnclear).toBeGreaterThan(iConfirmed);
+    expect(iMissing).toBeGreaterThan(iUnclear);
+    expect(iOriginal).toBeGreaterThan(iMissing);
+    expect(brief.trimEnd().endsWith(`"${res.originalText.trim()}"`)).toBe(true);
+  });
+
+  it('writes exactly one "Label: value" line per field, with client quotes only for confirmed/unclear items', () => {
+    const { fields, res } = setup();
+    const brief = buildBriefText(fields, res.originalText);
+    const lines = brief.split('\n');
+    for (const f of fields) {
+      expect(lines.filter((line) => line.startsWith(`${f.label}: `))).toHaveLength(1);
+    }
+
+    const confirmedBlock = brief.slice(
+      brief.indexOf('Confirmed requirements'),
+      brief.indexOf('Unclear wording')
+    );
+    const unclearBlock = brief.slice(brief.indexOf('Unclear wording'), brief.indexOf('Decisions still missing'));
+    const missingBlock = brief.slice(brief.indexOf('Decisions still missing'), brief.indexOf('Original request'));
+
+    expect(confirmedBlock).toContain('Deliverable: Website');
+    expect(confirmedBlock).toMatch(/Client quote: ".*website.*"/i);
+    expect(confirmedBlock).toContain('Content & assets: Client supplies photos + logo');
+    expect(confirmedBlock).not.toContain('Budget');
+
+    expect(unclearBlock).toContain('Features: To be confirmed');
+    expect(unclearBlock).toMatch(/Client quote: ".*online ordering.*"/i);
+    expect(unclearBlock).toContain('Design direction: To be confirmed');
+    expect(unclearBlock).not.toContain('Deliverable');
+
+    expect(missingBlock).toContain('Budget: To be confirmed');
+    expect(missingBlock).toContain('Pages & scope: To be confirmed');
+    expect(missingBlock).not.toContain('Client quote:');
+  });
+
+  it('keeps drafts, "Why:" lines, reasons, scores and edited markers out of the copied brief', () => {
+    const { fields, res } = setup();
+    const shaped = fields.map((f) => {
+      if (f.key === 'budget') return editFieldDraft(f, '₹40,000');
+      if (f.key === 'deliverable') return editFieldState(f, 'unclear');
+      if (f.key === 'pages') return confirmField(editFieldDraft(f, '5 pages'));
+      return f;
+    });
+    const brief = buildBriefText(shaped, res.originalText);
+
+    expect(brief).not.toContain('Why:');
+    expect(brief).not.toMatch(/Hedged with|Vague |Impact score|Backed by|\[Edited by you\]|rule match|Negated with/i);
+    expect(brief).not.toContain('₹40,000');
+    // A drafted draft is not a confirmed fact.
+    expect(brief).not.toMatch(/Budget: .*40,000/);
+
+    // Deliverable was relabelled Unclear: it moves group, reads To be confirmed, keeps its client quote.
+    const unclearBlock = brief.slice(brief.indexOf('Unclear wording'), brief.indexOf('Decisions still missing'));
+    expect(unclearBlock).toContain('Deliverable: To be confirmed');
+    expect(unclearBlock).toMatch(/Client quote: ".*website.*"/i);
+    expect(brief).not.toMatch(/Deliverable: Website/);
+
+    // The confirmed pages value is written as one clean line.
+    const confirmedBlock = brief.slice(
+      brief.indexOf('Confirmed requirements'),
+      brief.indexOf('Unclear wording')
+    );
+    expect(confirmedBlock).toContain('Pages & scope: 5 pages');
+    expect(confirmedBlock).not.toContain('Client quote: "5 pages"');
+  });
+
+  it('full pack = clean brief + checklist + questions (no separate fourth section, no Why lines)', () => {
+    const { fields, res } = setup();
+    const checklist = initChecklist(res.fields);
+    const { questions } = initQuestionState(res.fields);
+    const pack = buildHandoffPack({ fields, checklist, questions, originalText: res.originalText });
+
+    expect(pack).toContain('BRIEFREADY — HAND-OFF PACK');
+    expect(pack).toContain(buildBriefText(fields, res.originalText).trim());
+    expect(pack).toContain(buildChecklistText(checklist).trim());
+    expect(pack).toContain(buildQuestionsText(questions).trim());
+    expect(pack).not.toContain('4. ORIGINAL REQUEST');
+    expect(pack).not.toContain('Why:');
+    expect(pack).toContain('Original request:');
+    expect(pack).toContain(`"${res.originalText.trim()}"`);
   });
 });

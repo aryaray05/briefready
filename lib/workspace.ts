@@ -316,27 +316,76 @@ export function makeId(prefix: string): string {
 /* Copy-ready exports                                                  */
 /* ------------------------------------------------------------------ */
 
-export function buildBriefText(fields: EditableField[]): string {
-  const counts = countStates(fields);
-  const lines: string[] = [
-    'DRAFT BRIEF',
-    `Status: ${counts.confirmed} confirmed · ${counts.unclear} unclear · ${counts.missing} missing`,
-    '',
-  ];
-  for (const field of fields) {
-    lines.push(`${field.label.toUpperCase()} — ${STATE_LABEL[field.state]}${isFieldEdited(field) ? ' [Edited by you]' : ''}`);
-    lines.push(field.value.trim() || TO_BE_CONFIRMED);
-    lines.push(`Why: ${explainField(field)}`);
-    if (field.evidence.length > 0) {
-      lines.push('Evidence:');
-      for (const ev of field.evidence) {
-        lines.push(
-          `- "${ev.quote}" (${ev.state === 'confirmed' ? 'confirmed' : 'unclear'}${ev.source === 'ai' ? ', AI-proposed quote' : ''}) — ${ev.reason}`
-        );
+export interface BriefGroup {
+  state: FieldState;
+  title: string;
+  fields: EditableField[];
+}
+
+/** Brief sections, in the order they are shown on screen and in copied text. */
+export const BRIEF_GROUPS: { state: FieldState; title: string }[] = [
+  { state: 'confirmed', title: 'Confirmed requirements' },
+  { state: 'unclear', title: 'Unclear wording' },
+  { state: 'missing', title: 'Decisions still missing' },
+];
+
+export function groupFields(fields: EditableField[]): BriefGroup[] {
+  return BRIEF_GROUPS.map((group) => ({
+    state: group.state,
+    title: group.title,
+    fields: fields.filter((field) => field.state === group.state),
+  }));
+}
+
+/** The clean value shown in the client brief: only Confirmed fields carry a value. */
+export function briefValueOf(field: Pick<EditableField, 'state' | 'value'>): string {
+  if (field.state !== 'confirmed') return TO_BE_CONFIRMED;
+  return field.value.replace(/\s+/g, ' ').trim() || TO_BE_CONFIRMED;
+}
+
+/** Verbatim client quote(s) for a Confirmed or Unclear field — never for Missing fields. */
+export function clientQuotesForField(field: Pick<EditableField, 'state' | 'evidence'>): string[] {
+  if (field.state === 'missing') return [];
+  const matching = field.evidence.filter((ev) => ev.state === field.state).map((ev) => ev.quote);
+  const chosen = matching.length > 0 ? matching : field.evidence.map((ev) => ev.quote);
+  return Array.from(
+    new Set(chosen.map((quote) => quote.replace(/\s+/g, ' ').trim()).filter(Boolean))
+  );
+}
+
+/**
+ * Clean, client-sendable brief:
+ *  - fields grouped under Confirmed requirements / Unclear wording / Decisions still missing,
+ *  - one "Label: value" line per field,
+ *  - the client's verbatim quote for Confirmed and Unclear items,
+ *  - the original request quoted at the end.
+ * No "Why:" lines, internal reasons, scores or edited markers.
+ */
+export function buildBriefText(fields: EditableField[], originalText = ''): string {
+  const lines: string[] = ['DRAFT BRIEF', ''];
+
+  for (const group of groupFields(fields)) {
+    lines.push(group.title);
+    if (group.fields.length === 0) {
+      lines.push('(none)');
+    } else {
+      for (const field of group.fields) {
+        lines.push(`${field.label}: ${briefValueOf(field)}`);
+        if (field.state !== 'missing') {
+          for (const quote of clientQuotesForField(field)) {
+            lines.push(`Client quote: "${quote}"`);
+          }
+        }
       }
     }
     lines.push('');
   }
+
+  const original = originalText.trim();
+  if (original) {
+    lines.push('Original request:', `"${original}"`);
+  }
+
   return `${lines.join('\n').trim()}\n`;
 }
 
@@ -362,11 +411,10 @@ export interface HandoffPackInput {
 export function buildHandoffPack(input: HandoffPackInput): string {
   return [
     'BRIEFREADY — HAND-OFF PACK',
-    'The model suggests. Our code decides.',
     '',
     '1. DRAFT BRIEF',
     '==============',
-    buildBriefText(input.fields).trim(),
+    buildBriefText(input.fields, input.originalText).trim(),
     '',
     '2. DELIVERY CHECKLIST',
     '=====================',
@@ -375,10 +423,6 @@ export function buildHandoffPack(input: HandoffPackInput): string {
     '3. CLIENT QUESTIONS',
     '===================',
     buildQuestionsText(input.questions).trim(),
-    '',
-    '4. ORIGINAL REQUEST (quoted)',
-    '=============================',
-    input.originalText.trim(),
     '',
   ].join('\n');
 }

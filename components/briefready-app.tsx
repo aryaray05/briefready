@@ -228,7 +228,7 @@ export function BriefReadyApp() {
       let output: string;
       switch (kind) {
         case 'brief':
-          output = buildBriefText(fields);
+          output = buildBriefText(fields, result.originalText);
           break;
         case 'checklist':
           output = buildChecklistText(checklist);

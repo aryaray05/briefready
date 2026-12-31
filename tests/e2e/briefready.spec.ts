@@ -9,7 +9,9 @@ const CLEAR_STORE =
   'We need a 6-page online store for our coffee brand by 15 March 2027 with a budget of $4,500. It needs product pages, a cart and checkout, and online payments. We will send product photos and our logo. Sign-off when orders can be placed and paid for.';
 
 async function readClipboard(page: Page): Promise<string> {
-  return page.evaluate(() => navigator.clipboard.readText());
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  // Windows clipboard normalises line endings to CRLF; compare with plain LF.
+  return text.replace(/\r\n/g, '\n');
 }
 
 async function openReviewFromExample(page: Page, exampleLabel: string) {
@@ -180,19 +182,39 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   await expect(questionItems).toHaveCount(6);
   await expect(questionItems.last().locator('textarea')).toHaveValue('Do you already have a domain name?');
 
-  // Copy brief (from the Brief tab)
+  // Brief tab groups the fields under the three honest headings
   await page.getByTestId('tab-brief').click();
+  await expect(page.getByTestId('group-confirmed')).toContainText('Confirmed requirements');
+  await expect(page.getByTestId('group-confirmed')).toContainText('Pages & scope');
+  await expect(page.getByTestId('group-unclear')).toContainText('Unclear wording');
+  await expect(page.getByTestId('group-unclear')).toContainText('Features');
+  await expect(page.getByTestId('group-missing')).toContainText('Decisions still missing');
+  await expect(page.getByTestId('group-missing')).toContainText('Budget');
+
+  // Copy brief (from the Brief tab): clean client-sendable text, grouped, no internal notes
   await page.getByTestId('copy-brief').click();
   await expect(page.getByTestId('toast')).toContainText('Draft brief copied');
   let clip = await readClipboard(page);
   expect(clip).toContain('DRAFT BRIEF');
-  expect(clip).toContain('Status: 4 confirmed · 2 unclear · 3 missing');
-  expect(clip).toContain('PAGES & SCOPE — Confirmed [Edited by you]');
-  expect(clip).toContain('5 pages: Home, Menu, About, Contact, Order online');
-  expect(clip).toContain('DEADLINE — Confirmed [Edited by you]');
-  expect(clip).toContain('20 April 2027');
-  expect(clip).toMatch(/online ordering.*\(unclear\)/i);
-  expect(clip).toContain('AUDIENCE & GOAL — Missing');
+  const iConfirmed = clip.indexOf('Confirmed requirements');
+  const iUnclear = clip.indexOf('Unclear wording');
+  const iMissing = clip.indexOf('Decisions still missing');
+  const iOriginal = clip.indexOf('Original request:');
+  expect(iConfirmed).toBeGreaterThanOrEqual(0);
+  expect(iUnclear).toBeGreaterThan(iConfirmed);
+  expect(iMissing).toBeGreaterThan(iUnclear);
+  expect(iOriginal).toBeGreaterThan(iMissing);
+  expect(clip).toContain('Pages & scope: 5 pages: Home, Menu, About, Contact, Order online');
+  expect(clip).toContain('Deadline: 20 April 2027');
+  expect(clip).toContain('Features: To be confirmed');
+  expect(clip).toMatch(/Client quote: ".*online ordering.*"/i);
+  expect(clip).toContain('Audience & goal: To be confirmed');
+  expect(clip).toContain(`Original request:\n"${BAKERY}"`);
+  expect(clip).not.toContain('Why:');
+  expect(clip).not.toContain('Edited by you');
+  expect(clip).not.toContain('Status:');
+  expect(clip).not.toContain('Impact score');
+  expect(clip).not.toContain('rule match');
 
   // Copy checklist
   await page.getByTestId('tab-checklist').click();
@@ -221,10 +243,12 @@ test('core workflow: paste, inspect, confirm, edit, ask, copy', async ({ page })
   expect(clip).toContain('1. DRAFT BRIEF');
   expect(clip).toContain('2. DELIVERY CHECKLIST');
   expect(clip).toContain('3. CLIENT QUESTIONS');
-  expect(clip).toContain('4. ORIGINAL REQUEST (quoted)');
-  expect(clip).toContain(BAKERY);
-  expect(clip).toContain('5 pages: Home, Menu, About, Contact, Order online');
+  // The original request now lives inside the clean brief (no separate fourth section)
+  expect(clip).toContain(`Original request:\n"${BAKERY}"`);
+  expect(clip).not.toContain('4. ORIGINAL REQUEST');
+  expect(clip).toContain('Pages & scope: 5 pages: Home, Menu, About, Contact, Order online');
   expect(clip).toContain('Send a welcome email with next steps');
+  expect(clip).not.toContain('Why:');
 
   // Edit request: text is kept, and the review can be reopened without losing edits
   await page.getByTestId('header-edit').click();
