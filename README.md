@@ -66,8 +66,8 @@ No API key is required to use or evaluate the app.
 **Input & analysis**
 - Paste box with live character counter (10–8,000 characters), `Ctrl/⌘ + Enter` to analyse, four one-click example requests.
 - Client-side validation, 35 s request timeout, in-flight guard against double submission, friendly error messages.
-- Server route `POST /api/analyze` with Zod validation, `Cache-Control: no-store`, JSON error bodies.
-- Optional Gemini extraction via REST (`GEMINI_API_KEY`, default model `gemini-2.5-flash-lite`), 16 s timeout, friendly failure reasons, never required.
+- Server route `POST /api/analyze` with Zod validation, `Cache-Control: no-store`, JSON error bodies and a simple in-memory rate limit of 20 analyses per minute per IP (HTTP 429 with a friendly message and `Retry-After`).
+- Optional Gemini extraction via REST (`GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`, no `temperature` override), 16 s timeout, friendly failure reasons, never required. The key is read only on the server (`lib/gemini.ts`, used by the API route) and is never exposed through a `NEXT_PUBLIC_` variable.
 - Deterministic rules engine for nine fields, currency/amount parsing, calendar-date checks (rejects urgency words like “ASAP” and non-dates), hedge/vague/negation detection.
 - Evidence Guard pipeline (quote verification → sentence check → code-decided state) and transparent stats (model items, verified quotes, dropped quotes, rule matches, time taken).
 
@@ -86,7 +86,7 @@ No API key is required to use or evaluate the app.
 - Inter + JetBrains Mono loaded from Google Fonts with system fallbacks (the layout still works if the font request is blocked), plus metadata, Open Graph/Twitter tags and favicon.
 
 **Explicitly out of scope (as in the Round 1 plan)**
-- Accounts, file uploads, payments, CRM/email integrations, auto-sending messages and brief history. Nothing is stored on the server.
+- Accounts, file uploads, payments, CRM/email integrations, auto-sending messages and brief history. Nothing is stored on the server; the current request and review are saved only in this browser (`localStorage`) so a reload keeps them.
 
 ## Tech stack
 
@@ -105,6 +105,7 @@ No API key is required to use or evaluate the app.
 Browser (Next.js client)
   └─ POST /api/analyze  { text }
         ├─ Zod validation (10..8000 chars) → 400 JSON on invalid input
+        ├─ rate limit: 20 analyses / minute / IP → 429 JSON + Retry-After
         ├─ optional Gemini quote extraction (16s timeout; skipped without key)
         │     returns only [{ field, quote }]; state/value never trusted or used
         ├─ rules engine (lib/analyzer.ts): field patterns, dates, currency, hedges, vague terms
@@ -127,9 +128,9 @@ npm run build && npm run start
 Optional AI extraction (the app works without it):
 
 ```bash
-# .env.local
+# .env.local — server-side only; never prefix these with NEXT_PUBLIC_
 GEMINI_API_KEY=your_key_here
-GEMINI_MODEL=gemini-2.5-flash-lite
+GEMINI_MODEL=gemini-3.5-flash-lite   # optional; this is the default
 ```
 
 For the public links tested here, both deployments run **rules-only** because no Gemini key was available in the build environment. The Gemini path is covered with mocked tests; add a key on any Node host to enable it.

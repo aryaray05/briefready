@@ -1,7 +1,7 @@
 import { AiExtractionSchema } from './analyzer';
 import { FIELD_DEFS } from './fields';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export interface GeminiExtraction {
   ok: boolean;
@@ -100,7 +100,6 @@ export async function extractQuotesWithGemini(
           },
         ],
         generationConfig: {
-          temperature: 0,
           responseMimeType: 'application/json',
           maxOutputTokens: 2048,
         },

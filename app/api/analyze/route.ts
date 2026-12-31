@@ -3,9 +3,19 @@ import { z } from 'zod';
 import { analyzeRequest } from '@/lib/analyzer';
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '@/lib/constants';
 import { extractQuotesWithGemini } from '@/lib/gemini';
+import {
+  ANALYZE_RATE_LIMIT,
+  ANALYZE_RATE_WINDOW_MS,
+  RateLimiter,
+  clientIpFromHeaders,
+  type RateLimitDecision,
+} from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
+
+// Simple in-memory rate limit: 20 analyses per minute per IP, per server process.
+const analyzeLimiter = new RateLimiter(ANALYZE_RATE_LIMIT, ANALYZE_RATE_WINDOW_MS);
 
 const BodySchema = z.object({
   text: z
@@ -20,8 +30,23 @@ const NO_STORE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-function errorResponse(message: string, code: string, status: number) {
-  return NextResponse.json({ error: { code, message } }, { status, headers: NO_STORE_HEADERS });
+function errorResponse(message: string, code: string, status: number, extraHeaders: Record<string, string> = {}) {
+  return NextResponse.json(
+    { error: { code, message } },
+    { status, headers: { ...NO_STORE_HEADERS, ...extraHeaders } }
+  );
+}
+
+function rateLimitResponse(decision: RateLimitDecision) {
+  const seconds = decision.retryAfterSeconds;
+  const message = `You’ve reached the limit of ${decision.limit} analyses per minute from this connection. Please wait ${seconds} second${
+    seconds === 1 ? '' : 's'
+  } and try again.`;
+  return errorResponse(message, 'RATE_LIMITED', 429, {
+    'Retry-After': String(seconds),
+    'X-RateLimit-Limit': String(decision.limit),
+    'X-RateLimit-Remaining': '0',
+  });
 }
 
 export async function POST(request: Request) {
@@ -40,6 +65,10 @@ export async function POST(request: Request) {
     return errorResponse(first?.message ?? 'Invalid request.', 'INVALID_INPUT', 400);
   }
 
+  // Valid analyses count towards the limit; malformed requests never reach the model.
+  const decision = analyzeLimiter.check(clientIpFromHeaders(request.headers));
+  if (!decision.allowed) return rateLimitResponse(decision);
+
   const text = parsed.data.text;
 
   try {
@@ -51,11 +80,20 @@ export async function POST(request: Request) {
       fallbackReason: gemini.ok ? null : gemini.fallbackReason,
       startedAt,
     });
-    return NextResponse.json({ analysis }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json(
+      { analysis },
+      {
+        headers: {
+          ...NO_STORE_HEADERS,
+          'X-RateLimit-Limit': String(decision.limit),
+          'X-RateLimit-Remaining': String(decision.remaining),
+        },
+      }
+    );
   } catch (error) {
     console.error('[analyze] unexpected failure:', error instanceof Error ? error.message : 'unknown error');
     return errorResponse(
-      'BriefReady could not finish analyzing that request. Nothing was saved — please try again.',
+      'BriefReady could not finish analyzing that request. Please try again.',
       'ANALYSIS_FAILED',
       500
     );
