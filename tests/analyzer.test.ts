@@ -12,6 +12,9 @@ import { LABELLED_REQUESTS } from './labelled-requests';
 const HEDGE_OR_VAGUE_ORACLE =
   /\b(?:maybe|might|perhaps|possibly|probably|could|thinking\s+about|considering|not\s+sure|unsure|tbd|to\s+be\s+decided|around|about|roughly|approximately|approx\.?|soon|asap|urgent(?:ly)?|within\s+\d+\s+(?:days?|weeks?|months?)|next\s+(?:week|month|year)|in\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|modern|simple|premium|clean|minimal(?:ist)?|professional|elegant|sleek|beautiful|nice|pretty|attractive|engaging|user[- ]friendly|intuitive|seamless|stunning|classy|luxur(?:y|ious)|vibrant|playful|bold|creative|innovative|cheap|affordable|reasonable|flexible|not\s+too\s+expensive|budget[- ]friendly)\b/i;
 
+/** Date rules are pinned to 31 December 2026 so past/future checks are deterministic. */
+const TEST_NOW = '2026-12-31T12:00:00Z';
+
 const CALENDAR_DATE_ORACLE =
   /\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})\b/i;
 
@@ -91,7 +94,7 @@ describe('10 labelled requests — Evidence Guard', () => {
   it('shows zero invented, hedged, vague or undated items as Confirmed', () => {
     const violations: GuardViolation[] = [];
     for (const req of LABELLED_REQUESTS) {
-      const res = analyzeRequest(req.text);
+      const res = analyzeRequest(req.text, { now: TEST_NOW });
       violations.push(...auditEvidenceGuard(res, req.id, req.mustNotConfirmQuotes));
     }
     if (violations.length > 0) console.error(violations);
@@ -164,7 +167,7 @@ describe('10 labelled requests — Evidence Guard', () => {
 });
 
 describe('10 labelled requests — states, Question Priority and ranking', () => {
-  const results = LABELLED_REQUESTS.map((req) => ({ req, res: analyzeRequest(req.text) }));
+  const results = LABELLED_REQUESTS.map((req) => ({ req, res: analyzeRequest(req.text, { now: TEST_NOW }) }));
 
   it('assigns the expected Confirmed / Unclear / Missing state to every field', () => {
     const mismatches: string[] = [];

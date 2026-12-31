@@ -48,6 +48,8 @@ export interface AnalyzeOptions {
   model?: string | null;
   fallbackReason?: string | null;
   startedAt?: number;
+  /** Reference date for past-date checks. Defaults to the current time. */
+  now?: Date | string | number;
 }
 
 interface Candidate {
@@ -127,6 +129,27 @@ const DATE_RE = new RegExp(
   'gi'
 );
 
+/** A calendar date only counts as deadline evidence when the wording names a deadline. */
+const DEADLINE_CUE_RE =
+  /\b(?:by|before|deadline|due|launch(?:es|ed|ing)?|live|go[-\s]?live|deliver(?:y|s|ed|ing)?|ready|need(?:s|ed)?\s+it)\b/i;
+
+/** A budget only becomes Confirmed when the wording names a budget, payment or cost. */
+const BUDGET_CUE_RE =
+  /\b(?:budget|pay|pays|paying|paid|spend|spending|spent|cost|costs|costing|quote|quoted|fee|fees|afford(?:s|ed|ing)?)\b/i;
+
+/** Product / unit prices are never budget evidence ("500 rupees products", "₹200 each"). */
+const PRODUCT_PRICE_AFTER_RE =
+  /^\s*(?:each|apiece|per\s+(?:item|product|unit|piece|person|head|kg|g|pack|box|bottle|cup|meal|ticket|seat|room|night)\b)/i;
+const PRODUCT_NOUN_AFTER_RE =
+  /^\s+(?!(?:for|of|to|on|in|with|by|and|or|per|from|a|an|the)\b)(?:\w+\s+){0,2}?(?:products?|items?|pieces?|units?|goods?|t-?shirts?|mugs?|cups?|boxes?|bottles?|packages?|plans?|subscriptions?|tickets?|meals?|dishes?|rooms?|nights?|books?|copies|followers?)\b/i;
+/** Same product-price check for a quote that already contains the noun ("500 rupees products"). */
+const PRODUCT_PRICE_QUOTE_RE =
+  /\b(?:each|apiece|per\s+(?:item|product|unit|piece|person|head|kg|g|pack|box|bottle|cup|meal|ticket|seat|room|night))\b|\d[\d,.]*\s*(?:rupees?|rs\.?|inr|dollars?|euros?|pounds?|bucks?)?\s*(?:products?|items?|pieces?|units?|goods?|t-?shirts?|mugs?|cups?|boxes?|bottles?|packages?|plans?|subscriptions?|tickets?|meals?|dishes?|rooms?|nights?|books?|copies|followers?)\b/i;
+
+/** Any money expression — used to keep money out of Features. */
+const MONEY_IN_TEXT_RE =
+  /(?:₹|Rs\.?|\$|€|£)\s?\d|\b(?:INR|USD|EUR|GBP|AUD|CAD)\s?\d|\b\d[\d,]*(?:\.\d+)?\s?(?:k|m|thousand|million|lakhs?|lacs?|hazaar)\b|\b\d[\d,]*(?:\.\d+)?\s*(?:rupees?|dollars?|euros?|pounds?|bucks?)\b/i;
+
 const NUM = '\\d[\\d,]*(?:\\.\\d+)?(?:\\s?(?:k|m|thousand|million))?';
 const AMOUNT = `(?:[$€£₹]\\s?${NUM}|\\b(?:USD|EUR|GBP|INR|AUD|CAD)\\s?${NUM}|\\b${NUM}\\s?(?:USD|EUR|GBP|INR|AUD|CAD|dollars?|pounds?|euros?|rupees?)\\b)`;
 const RANGE = `${AMOUNT}(?:\\s*(?:-|–|—|\\bto\\b|\\band\\b)\\s*${AMOUNT})?`;
@@ -141,6 +164,12 @@ const BUDGET_RANGE_RE = new RegExp(
 const BUDGET_CURRENCY_RE = new RegExp(`(?<![\\w])${AMOUNT}`, 'gi');
 const BUDGET_ABSENCE_RE =
   /\b(?:(?:we|i|client)\s+)?(?:don['’]?t|do\s+not|doesn['’]?t|does\s+not|haven['’]?t|have\s+not|have\s+no|has\s+no|no)\s+(?:have\s+)?(?:a\s+|any\s+|set\s+|fixed\s+|defined\s+)?budget(?:\s+range)?(?:\s+yet)?\b/gi;
+const BUDGET_UNDECIDED_RE =
+  /\b(?:budget|price|quote)\b[^.;!?\n]{0,40}?\b(?:not\s+(?:decided|finali[sz]ed|fixed|set|confirmed|sure)|undecided|tbd|to\s+be\s+(?:decided|confirmed)|yet\s+to\s+(?:be\s+)?(?:decided|confirmed)|pending)\b/gi;
+const BUDGET_RAISE_RE = new RegExp(
+  `\\b(?:(?:actually|but|or)\\s+)?(?:(?:we|i)\\s+can\\s+|can\\s+)?(?:go\\s+)?up\\s+to\\s+(?:a\\s+)?${AMOUNT}|\\b(?:(?:actually|but|or)\\s+)?max(?:imum)?(?:\\s+of)?\\s+${AMOUNT}|\\bat\\s+most\\s+${AMOUNT}`,
+  'gi'
+);
 
 const SIGNOFF_RE =
   /\b(?:sign[-\s]?off|sign\s+it\s+off)\s+(?:when|once|if|after|:)\s+([^.;!?\n]+)|\b(?:done|complete|finished|ready|accepted|signed\s+off)\s+(?:when|once)\s+([^.;!?\n]+)|\bacceptance\s+criteria\s*(?:is|are|:)?\s*([^.;!?\n]+)|\bdefinition\s+of\s+done\s*(?:is|:)?\s*([^.;!?\n]+)/gi;
@@ -166,6 +195,176 @@ function execAll(text: string, re: RegExp): RegExpExecArray[] {
     out.push(m);
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dates, money and cue checks (apply to rules AND AI quotes)         */
+/* ------------------------------------------------------------------ */
+
+interface ParsedDateParts {
+  y: number;
+  m: number;
+  d: number;
+  key: string;
+}
+
+const MONTH_NUMBER: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
+function monthNumber(token: string): number {
+  return MONTH_NUMBER[token.slice(0, 3).toLowerCase()] ?? 0;
+}
+
+function normaliseYear(raw: string): number {
+  const n = Number(raw);
+  if (raw.length <= 2) return n < 50 ? 2000 + n : 1900 + n;
+  return n;
+}
+
+function makeParsedDate(y: number, m: number, d: number): ParsedDateParts | null {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const key = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return { y, m, d, key };
+}
+
+function parseCalendarDates(text: string): ParsedDateParts[] {
+  const out: ParsedDateParts[] = [];
+  const re = new RegExp(
+    '\\b(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(' +
+      MONTHS +
+      ')\\s+(\\d{2,4})|(' +
+      MONTHS +
+      ')\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{2,4})|(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})|(\\d{4})-(\\d{2})-(\\d{2}))\\b',
+    'gi'
+  );
+  for (const m of execAll(text, re)) {
+    let parsed: ParsedDateParts | null = null;
+    if (m[1]) parsed = makeParsedDate(normaliseYear(m[3]), monthNumber(m[2]), Number(m[1]));
+    else if (m[4]) parsed = makeParsedDate(normaliseYear(m[6]), monthNumber(m[4]), Number(m[5]));
+    else if (m[7]) parsed = makeParsedDate(normaliseYear(m[9]), Number(m[8]), Number(m[7]));
+    else if (m[10]) parsed = makeParsedDate(Number(m[10]), Number(m[11]), Number(m[12]));
+    if (parsed && !out.some((p) => p.key === parsed!.key)) out.push(parsed);
+  }
+  return out;
+}
+
+function resolveNow(now?: Date | string | number): Date {
+  if (now == null) return new Date();
+  const parsed = now instanceof Date ? now : new Date(now);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+function isPastDate(date: ParsedDateParts, now: Date): boolean {
+  return Date.UTC(date.y, date.m - 1, date.d) < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+}
+
+interface MoneyValue {
+  value: number;
+  currency: string;
+  start: number;
+  end: number;
+}
+
+const CURRENCY_CODE_PATTERNS: [RegExp, string][] = [
+  [/₹|rs\.?|inr|rupees?/i, 'INR'],
+  [/\$|usd|dollars?|bucks?/i, 'USD'],
+  [/€|eur|euros?/i, 'EUR'],
+  [/£|gbp|pounds?/i, 'GBP'],
+];
+
+function currencyCode(raw: string): string {
+  for (const [re, code] of CURRENCY_CODE_PATTERNS) {
+    if (re.test(raw)) return code;
+  }
+  return 'UNKNOWN';
+}
+
+const SCALE_FACTORS: Record<string, number> = {
+  k: 1e3,
+  thousand: 1e3,
+  lakh: 1e5,
+  lakhs: 1e5,
+  lac: 1e5,
+  lacs: 1e5,
+  m: 1e6,
+  million: 1e6,
+};
+
+function toAmount(numRaw: string, scaleRaw?: string): number {
+  const n = Number(numRaw.replace(/,/g, ''));
+  const mult = scaleRaw ? SCALE_FACTORS[scaleRaw.toLowerCase()] ?? 1 : 1;
+  return n * mult;
+}
+
+const MONEY_PARSE_RE = new RegExp(
+  '(?:₹|Rs\\.?|\\$|€|£|\\b(?:INR|USD|EUR|GBP|AUD|CAD))\\s?(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s?(k|m|thousand|million|lakhs?|lacs?))?' +
+    '|\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s?(k|m|thousand|million|lakhs?|lacs?)?\\s?(?:rupees?|dollars?|euros?|pounds?|bucks?|inr|usd|eur|gbp|aud|cad)\\b',
+  'gi'
+);
+
+function parseMoneyValues(text: string): MoneyValue[] {
+  const out: MoneyValue[] = [];
+  for (const m of execAll(text, MONEY_PARSE_RE)) {
+    const numRaw = m[1] ?? m[3];
+    const scaleRaw = m[2] ?? m[4];
+    if (!numRaw) continue;
+    out.push({
+      value: toAmount(numRaw, scaleRaw),
+      currency: currencyCode(m[0]),
+      start: m.index,
+      end: m.index + m[0].length,
+    });
+  }
+  return out;
+}
+
+/** Keys describe distinct budget values; a range collapses into a single key. */
+function budgetKeysFromText(text: string): string[] {
+  const keys: string[] = [];
+  const rangeSpans: { start: number; end: number }[] = [];
+  for (const m of execAll(text, BUDGET_RANGE_RE)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    rangeSpans.push({ start, end });
+    const vals = parseMoneyValues(m[0]);
+    if (vals.length >= 2) {
+      const a = vals[0];
+      const b = vals[vals.length - 1];
+      const lo = Math.min(a.value, b.value);
+      const hi = Math.max(a.value, b.value);
+      keys.push(`range:${a.currency}:${lo}-${hi}`);
+    }
+  }
+  for (const v of parseMoneyValues(text)) {
+    if (rangeSpans.some((s) => v.start >= s.start && v.end <= s.end)) continue;
+    keys.push(`amount:${v.currency}:${v.value}`);
+  }
+  return Array.from(new Set(keys));
+}
+
+function looksLikeProductPrice(text: string, start: number, end: number): boolean {
+  const after = text.slice(end, end + 48);
+  return PRODUCT_PRICE_AFTER_RE.test(after) || PRODUCT_NOUN_AFTER_RE.test(after);
+}
+
+function hasDeadlineCue(quote: string, sentence: string): boolean {
+  return DEADLINE_CUE_RE.test(quote) || DEADLINE_CUE_RE.test(sentence);
+}
+
+function hasBudgetCue(quote: string, sentence: string): boolean {
+  return BUDGET_CUE_RE.test(quote) || BUDGET_CUE_RE.test(sentence);
 }
 
 /* ------------------------------------------------------------------ */
@@ -220,7 +419,9 @@ function looksLikeFeature(piece: string): boolean {
   if (/^(?:it|we|they|i|you|he|she|there|this|that|these|those)\b/i.test(raw)) return false;
   if (DELIVERABLE_ONLY_RE.test(raw)) return false;
   if (FEATURE_STOPWORD_RE.test(raw)) return false;
+  if (MONEY_IN_TEXT_RE.test(raw)) return false;
   const cleaned = cleanFeaturePiece(raw);
+  if (MONEY_IN_TEXT_RE.test(cleaned)) return false;
   if (cleaned.length < 2 || cleaned.length > 70) return false;
   if (cleaned.split(/\s+/).length > 9) return false;
   if (PAGE_SCOPE_ONLY_RE.test(cleaned)) return false;
@@ -364,14 +565,22 @@ function extractBudget(text: string, add: (c: Candidate) => void) {
   for (const m of execAll(text, BUDGET_EXPLICIT_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
   }
+  for (const m of execAll(text, BUDGET_RAISE_RE)) {
+    addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
+  }
   for (const m of execAll(text, BUDGET_RANGE_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
   }
   for (const m of execAll(text, BUDGET_ABSENCE_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
   }
-  for (const m of execAll(text, BUDGET_CURRENCY_RE)) {
+  for (const m of execAll(text, BUDGET_UNDECIDED_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
+  }
+  for (const m of execAll(text, BUDGET_CURRENCY_RE)) {
+    const end = m.index + m[0].length;
+    if (looksLikeProductPrice(text, m.index, end)) continue;
+    addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, end);
   }
   for (const m of findAllBudgetVague(text)) {
     addIfFree('budget', m.term, m.index, m.end);
@@ -536,7 +745,16 @@ function shortQuote(quote: string, max = 84): string {
   return `${q.slice(0, max - 1).trimEnd()}…`;
 }
 
-function tailoredQuestion(field: FieldKey, ev: Evidence): string {
+function tailoredQuestion(field: FieldKey, ev: Evidence, conflictQuotes?: string[]): string {
+  if (conflictQuotes && conflictQuotes.length > 0) {
+    const quoted = conflictQuotes.slice(0, 3).map((item) => `“${shortQuote(item)}”`).join(' and ');
+    if (field === 'deadline') {
+      return `You mentioned two different deadlines: ${quoted} — which exact calendar date do you need the project delivered or live by?`;
+    }
+    if (field === 'budget') {
+      return `You mentioned two different budgets: ${quoted} — which budget range is correct?`;
+    }
+  }
   const q = shortQuote(ev.quote);
   switch (field) {
     case 'deliverable':
@@ -553,8 +771,14 @@ function tailoredQuestion(field: FieldKey, ev: Evidence): string {
     case 'style':
       return `You described “${q}” — can you share 2–3 reference sites, or name specific colours, fonts and mood?`;
     case 'deadline':
+      if (/past/i.test(ev.reason)) {
+        return `You wrote “${q}” — that date has already passed. What exact calendar date do you need the project delivered or live by?`;
+      }
       return `You wrote “${q}” — what exact calendar date do you need the project delivered or live by?`;
     case 'budget':
+      if (/budget cue/i.test(ev.reason)) {
+        return `You mentioned “${q}” — is that your budget for this project? If so, what exact range have you set aside?`;
+      }
       return `You mentioned “${q}” — what exact budget range, in a currency, have you set aside?`;
     case 'signoff':
       return `You mentioned “${q}” — what exactly must work before you sign off?`;
@@ -577,7 +801,8 @@ function questionDraftFor(
   field: FieldKey,
   state: FieldState,
   confirmed: Evidence[],
-  unclear: Evidence[]
+  unclear: Evidence[],
+  conflictQuotes?: string[]
 ): QuestionDraft | null {
   const def = FIELD_BY_KEY[field];
   const base = {
@@ -619,7 +844,7 @@ function questionDraftFor(
         value: TO_BE_CONFIRMED,
         why: '',
         evidence: [],
-        question: tailoredQuestion(field, ev),
+        question: tailoredQuestion(field, ev, conflictQuotes),
         defaultQuestion: DEFAULT_QUESTIONS[field],
         questionScore: score,
         questionPriority: 'low',
@@ -653,12 +878,57 @@ function questionDraftFor(
   return null;
 }
 
+/**
+ * Two different calendar dates in one message make the Deadline Unclear.
+ * Returns the conflicting quotes (in text order) for the question, or null.
+ */
+function markDeadlineConflicts(list: Evidence[]): string[] | null {
+  const dated = list
+    .filter((ev) => parseCalendarDates(ev.quote).length > 0)
+    .slice()
+    .sort((a, b) => a.start - b.start);
+  const dateKeys = new Set<string>();
+  for (const ev of dated) {
+    for (const d of parseCalendarDates(ev.quote)) dateKeys.add(d.key);
+  }
+  if (dateKeys.size < 2) return null;
+  for (const ev of dated) {
+    ev.state = 'unclear';
+    ev.reason = 'Two different deadlines mentioned — confirm which date applies.';
+    if (!ev.flags.includes('multiple deadlines')) ev.flags.push('multiple deadlines');
+  }
+  return Array.from(new Set(dated.map((ev) => ev.quote)));
+}
+
+/**
+ * Two different budget values in one message make the Budget Unclear.
+ * A range ("between $2,000 and $3,000") counts as ONE value.
+ */
+function markBudgetConflicts(list: Evidence[]): string[] | null {
+  const keys = new Set<string>();
+  for (const ev of list) {
+    for (const k of budgetKeysFromText(ev.quote)) keys.add(k);
+  }
+  if (keys.size < 2) return null;
+  const withMoney = list
+    .filter((ev) => budgetKeysFromText(ev.quote).length > 0)
+    .slice()
+    .sort((a, b) => a.start - b.start);
+  for (const ev of list) {
+    ev.state = 'unclear';
+    ev.reason = 'Two different budgets mentioned — confirm which range applies.';
+    if (!ev.flags.includes('multiple budgets')) ev.flags.push('multiple budgets');
+  }
+  return Array.from(new Set(withMoney.map((ev) => ev.quote)));
+}
+
 /* ------------------------------------------------------------------ */
 /* Main analysis                                                       */
 /* ------------------------------------------------------------------ */
 
 export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}): AnalysisResult {
   const startedAt = opts.startedAt ?? Date.now();
+  const now = resolveNow(opts.now);
   const text = originalText;
   const sentences = splitSentences(text);
   const candidates: Candidate[] = extractRules(text);
@@ -687,6 +957,23 @@ export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}):
     const fromIndex = c.startHint != null ? Math.max(0, c.startHint - 1) : 0;
     const located = locateQuote(text, c.quote, fromIndex) ?? locateQuote(text, c.quote, 0);
     if (!located) continue;
+
+    const sentence = findSentence(sentences, located.start, located.end);
+    if (!sentence) continue;
+
+    // Evidence rules applied to EVERY quote, whether rules or AI proposed it.
+    // 1. Money is never filed under Features.
+    if (c.field === 'features' && MONEY_IN_TEXT_RE.test(located.quote)) continue;
+    // 2. A deadline needs a deadline cue in its wording; a plain calendar date is not a deadline.
+    if (c.field === 'deadline' && !hasDeadlineCue(located.quote, sentence.text)) continue;
+    // 3. Product / unit prices are not budget evidence.
+    if (
+      c.field === 'budget' &&
+      (looksLikeProductPrice(text, located.start, located.end) || PRODUCT_PRICE_QUOTE_RE.test(located.quote))
+    ) {
+      continue;
+    }
+
     if (c.source === 'ai') {
       verifiedQuotes += 1;
     } else {
@@ -697,33 +984,65 @@ export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}):
     // Skip overlapping/duplicate evidence for the same field.
     if (list.some((e) => located.start < e.end && located.end > e.start)) continue;
 
-    const sentence = findSentence(sentences, located.start, located.end);
-    if (!sentence) continue;
-
     const assessment = assessEvidence(c.field, located.quote, sentence.text, sentence.start, located.start);
+    let state: Evidence['state'] = assessment.state;
     let reason = assessment.reason;
-    if (
-      c.field === 'budget' &&
-      /\bbudget\b/i.test(located.quote) &&
-      /\b(?:don['’]?t|do\s+not|doesn['’]?t|no|haven['’]?t|not\s+yet)\b/i.test(located.quote)
-    ) {
-      reason = 'No budget confirmed yet — ask for a range.';
+    const flags = [...assessment.flags];
+
+    if (c.field === 'deadline') {
+      const dates = parseCalendarDates(located.quote);
+      if (dates.length === 0) {
+        // Deadline wording with no calendar date can never be Confirmed.
+        if (state === 'confirmed') {
+          state = 'unclear';
+          reason = 'No calendar date — confirm the exact day.';
+        }
+      } else if (dates.some((d) => isPastDate(d, now))) {
+        state = 'unclear';
+        reason = 'Date is in the past — confirm the new date.';
+        if (!flags.includes('past date')) flags.push('past date');
+      }
     }
+
+    if (c.field === 'budget') {
+      // 4. Amount with no budget cue is Unclear, never Confirmed.
+      if (state === 'confirmed' && !hasBudgetCue(located.quote, sentence.text)) {
+        state = 'unclear';
+        reason = 'Amount mentioned without a budget cue — confirm whether this is the budget.';
+        if (!flags.includes('no budget cue')) flags.push('no budget cue');
+      }
+      if (
+        /\bbudget\b/i.test(located.quote) &&
+        /\b(?:don['’]?t|do\s+not|doesn['’]?t|no|haven['’]?t|not\s+yet|not\s+decided|undecided|tbd|pending)\b/i.test(
+          located.quote
+        )
+      ) {
+        reason = 'No budget confirmed yet — ask for a range.';
+      }
+    }
+
     const ev: Evidence = {
       id: `${c.field}:${located.start}:${located.end}`,
       field: c.field,
-      state: assessment.state,
+      state,
       quote: located.quote,
       sentence: sentence.text,
       start: located.start,
       end: located.end,
       reason,
-      flags: assessment.flags,
+      flags,
       source: c.source,
       value: humaniseQuote(c.field, located.quote),
     };
     list.push(ev);
   }
+
+  // 5. Two different deadlines / budgets in one message → Unclear, both quotes kept.
+  const conflictQuotes = new Map<FieldKey, string[]>();
+  const deadlineConflict = markDeadlineConflicts(evidenceByField.get('deadline') ?? []);
+  if (deadlineConflict) conflictQuotes.set('deadline', deadlineConflict);
+  const budgetConflict = markBudgetConflicts(evidenceByField.get('budget') ?? []);
+  if (budgetConflict) conflictQuotes.set('budget', budgetConflict);
 
   const droppedQuotes = Math.max(0, modelItems - verifiedQuotes);
 
@@ -750,7 +1069,7 @@ export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}):
       why = 'Not mentioned in the request.';
     }
 
-    const draft = questionDraftFor(def.key, state, confirmed, unclear);
+    const draft = questionDraftFor(def.key, state, confirmed, unclear, conflictQuotes.get(def.key));
     const field: BriefField = {
       key: def.key,
       label: def.label,
