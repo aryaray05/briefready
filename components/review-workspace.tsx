@@ -157,11 +157,7 @@ export function ReviewWorkspace({
             className="mt-3 flex items-start gap-2.5 rounded-xl border border-accent/25 bg-accent/[0.06] px-4 py-3 text-sm leading-6 text-[#bae6fd]"
           >
             <Info className="mt-1 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <p>
-              <span className="font-semibold">Rules-only fallback.</span> {result.fallbackReason} Vague terms,
-              dates and all nine fields are still checked by the rules engine, and every line below shows its
-              source.
-            </p>
+            <p>{result.fallbackReason}</p>
           </div>
         )}
 

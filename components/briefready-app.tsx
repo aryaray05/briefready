@@ -15,6 +15,7 @@ import { ReviewWorkspace } from '@/components/review-workspace';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '@/lib/constants';
+import { analyze } from '@/lib/client-analysis';
 import {
   clearPersistedState,
   isReviewEdited,
@@ -66,19 +67,6 @@ interface ToastState {
   id: number;
   message: string;
   tone: 'success' | 'error';
-}
-
-function readErrorMessage(payload: unknown): string | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const error = (payload as { error?: unknown }).error;
-  if (!error || typeof error !== 'object') return null;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === 'string' && message.trim().length > 0 ? message : null;
-}
-
-function readAnalysis(payload: unknown): unknown {
-  if (!payload || typeof payload !== 'object') return null;
-  return (payload as { analysis?: unknown }).analysis ?? null;
 }
 
 export function BriefReadyApp() {
@@ -152,27 +140,7 @@ export function BriefReadyApp() {
     const timeout = setTimeout(() => controller.abort(), 35_000);
 
     try {
-      const response = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: trimmed }),
-        signal: controller.signal,
-      });
-
-      let payload: unknown = null;
-      try {
-        payload = await response.json();
-      } catch {
-        payload = null;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          readErrorMessage(payload) ?? 'BriefReady could not analyze that request. Please try again.'
-        );
-      }
-
-      const analysis = readAnalysis(payload);
+      const analysis = await analyze(trimmed, controller.signal);
       if (!isAnalysisResult(analysis)) {
         throw new Error('The analyzer sent back an unexpected response. Please try again.');
       }

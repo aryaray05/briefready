@@ -16,7 +16,7 @@ Built for **We Code Coders — Round 2: The Build**.
 > - The **GitHub Pages link** is the permanent, no-sign-in mirror. It is a static export of this same app (`gh-pages` branch) where the identical rules engine and Evidence Guard run locally in the browser. It is rules-only: no request leaves the page and the server-side AI adapter is not connected.
 > - The **tunnelmole link** is the Node production build of this repository, served from the project machine over a temporary public HTTPS tunnel. It exposes `POST /api/analyze` and `/api/health` (including the 20-per-minute rate limit), and is the link the API contract test ran against. It runs rules-only today because no Gemini key was available in the build environment. It stops working if the tunnel process or machine stops.
 >
-> If either link is unavailable, run `npm install && npm run build && npm run start` and open `http://localhost:3000` — every feature works with no environment variables.
+> If either link is unavailable, run `npm ci && npm run build && npm run start` and open `http://localhost:3000` — every feature works with no environment variables.
 
 Also in `docs/`: [Round 2 submission answers](docs/ROUND2-SUBMISSION.md) · [How the static mirror was built](docs/static-mirror.md) · [Round 2 project report (PDF)](docs/BriefReady-Round2-Project-Report.pdf).
 
@@ -126,10 +126,12 @@ Key files: `app/api/analyze/route.ts` (API), `lib/analyzer.ts` (rules + Evidence
 ### Run locally
 
 ```bash
-npm install
+npm ci
 npm run dev          # http://localhost:3000
 # or a production build
 npm run build && npm run start
+# static GitHub Pages export
+npm run build:static # writes the static site to out/
 ```
 
 Optional AI extraction (the app works without it):
@@ -142,7 +144,7 @@ GEMINI_MODEL=gemini-3.5-flash-lite   # optional; this is the default
 
 For the public links tested here, both deployments run **rules-only** because no Gemini key was available in the build environment. The Gemini path is covered with mocked tests; add a key on any Node host to enable it.
 
-The `gh-pages` branch holds the static mirror. It is built from the same source with `output: 'export'` and `basePath: '/briefready'`; the only code difference is that `runAnalyze` calls the same `analyzeRequest()` locally instead of `POST /api/analyze`, and shows a banner explaining that AI extraction is not connected in the static mirror. Browser storage, share links and confirm-before-replace work identically there.
+The `gh-pages` branch holds the static mirror. Both builds use `analyze()` from `lib/client-analysis.ts`: a normal Node build calls `POST /api/analyze`, while `npm run build:static` enables browser-side rules and exports under `basePath: '/briefready'`. The build script omits `app/api/` from a temporary source copy, so the API route remains available in the server build. Browser storage, share links and confirm-before-replace work identically in both builds. See [`docs/static-mirror.md`](docs/static-mirror.md) for details.
 
 ### Tests
 

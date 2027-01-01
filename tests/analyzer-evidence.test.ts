@@ -280,3 +280,55 @@ describe('Task 2 — product words, festivals, "something like X" and Hindi hedg
     expect(deadline.flaggedTerms.some((t) => /ho sake to/i.test(t.term) && t.kind === 'hedge')).toBe(true);
   });
 });
+
+describe('Round 3 Part A — regression fixes', () => {
+  it.each([
+    'I need a website asap.',
+    'We need a website urgently.',
+    'We need it live ASAP.',
+  ])('%s keeps the deadline Unclear without a calendar date', (text) => {
+    const deadline = field(run(text), 'deadline');
+    expect(deadline.state).toBe('unclear');
+    expect(deadline.value).toBe('To be confirmed');
+    expect(deadline.evidence.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a named color palette as design direction', () => {
+    const style = field(run('Make the website pink and white.'), 'style');
+    expect(style.state).toBe('confirmed');
+    expect(style.value.toLowerCase()).toContain('pink');
+    expect(style.value.toLowerCase()).toContain('white');
+  });
+
+  it('recognizes a snow effect as a requested feature', () => {
+    const features = field(run('Add snow effect.'), 'features');
+    expect(features.state).toBe('confirmed');
+    expect(features.value.toLowerCase()).toContain('snow effect');
+  });
+
+  it('keeps a plain number after Budget Unclear until a currency is supplied', () => {
+    const budget = field(run('Budget is 20000.'), 'budget');
+    expect(budget.state).toBe('unclear');
+    expect(budget.value).toBe('To be confirmed');
+    expect(budget.evidence.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a date without a year Unclear until the full calendar date is supplied', () => {
+    const deadline = field(run('Need it by 15 January.'), 'deadline');
+    expect(deadline.state).toBe('unclear');
+    expect(deadline.value).toBe('To be confirmed');
+  });
+
+  it.each([
+    'Our products cost ₹200.',
+    'Our last website cost us ₹10,000.',
+  ])('%s is not budget evidence', (text) => {
+    expect(field(run(text), 'budget').state).not.toBe('confirmed');
+  });
+
+  it('keeps a complete calendar deadline and an explicit currency budget Confirmed', () => {
+    const result = run('Budget is ₹25,000. Launch by 15 March 2027.');
+    expect(field(result, 'budget').state).toBe('confirmed');
+    expect(field(result, 'deadline').state).toBe('confirmed');
+  });
+});
