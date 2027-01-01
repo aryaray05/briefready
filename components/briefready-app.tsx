@@ -11,11 +11,23 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { PasteScreen } from '@/components/paste-screen';
+import { ClientClarificationPage } from '@/components/client-clarification-page';
 import { ReviewWorkspace } from '@/components/review-workspace';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '@/lib/constants';
 import { analyze } from '@/lib/client-analysis';
+import {
+  CLIENT_LINK_PREFIX,
+  buildClientReplyAnalysisText,
+  createClientReplyReviewItems,
+  createClientRequestPayload,
+  encodeClientLink,
+  parseClientLink,
+  type ClientLinkPayload,
+  type ClientReplyPayload,
+  type ClientReplyReviewItem,
+} from '@/lib/client-clarification';
 import {
   clearPersistedState,
   isReviewEdited,
@@ -24,6 +36,7 @@ import {
 } from '@/lib/storage';
 import type {
   AnalysisResult,
+  ChangeLogEntry,
   ChecklistItem,
   FieldKey,
   FieldState,
@@ -45,6 +58,8 @@ import {
   initQuestionState,
   isAnalysisResult,
   resetField,
+  makeId,
+  STATE_LABEL,
   syncChecklist,
   syncQuestions,
   toEditableFields,
@@ -61,12 +76,41 @@ type PendingReplace = 'new' | 'analyze';
 interface WorkspaceState extends QuestionSyncState {
   fields: EditableField[];
   checklist: ChecklistItem[];
+  clientRequestId?: string;
+  historyEnabled?: boolean;
+  changeLog?: ChangeLogEntry[];
+  clientNotes?: string[];
+  replyDecisions?: Record<string, 'accepted' | 'rejected'>;
 }
+
+type ShareRoute =
+  | { type: 'request'; payload: Extract<ClientLinkPayload, { type: 'request' }> }
+  | { type: 'reply'; payload: ClientReplyPayload }
+  | { type: 'error'; message: string };
 
 interface ToastState {
   id: number;
   message: string;
   tone: 'success' | 'error';
+}
+
+function fieldHistoryValue(field: Pick<EditableField, 'state' | 'value' | 'draft'>): string {
+  const value = field.draft ?? field.value;
+  return `${STATE_LABEL[field.state]} · ${value || 'To be confirmed'}`.slice(0, 400);
+}
+
+function addHistoryEntry(
+  entries: ChangeLogEntry[] | undefined,
+  item: Omit<ChangeLogEntry, 'id' | 'at'>
+): ChangeLogEntry[] {
+  return [
+    ...(entries ?? []),
+    { ...item, id: makeId('change'), at: new Date().toISOString() },
+  ].slice(-100);
+}
+
+function clientReplyDecisionKey(replyId: string, itemId: string): string {
+  return `${replyId}:${itemId}`;
 }
 
 export function BriefReadyApp() {
@@ -77,6 +121,10 @@ export function BriefReadyApp() {
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [focusTick, setFocusTick] = useState(0);
+  const [shareRoute, setShareRoute] = useState<ShareRoute | null>(null);
+  const [classifiedReply, setClassifiedReply] = useState<{ replyId: string; items: ClientReplyReviewItem[] } | null>(null);
+  const [replyLoading, setReplyLoading] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
   // Saved request/review are read after mount (never during server rendering).
   const [hydrated, setHydrated] = useState(false);
   const [pendingReplace, setPendingReplace] = useState<PendingReplace | null>(null);
@@ -90,6 +138,27 @@ export function BriefReadyApp() {
     };
   }, []);
 
+  useEffect(() => {
+    const syncRoute = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#briefready')) {
+        setShareRoute(null);
+        return;
+      }
+      const parsed = parseClientLink(hash);
+      if (!parsed.ok) {
+        setShareRoute({ type: 'error', message: parsed.error });
+      } else if (parsed.payload.type === 'request') {
+        setShareRoute({ type: 'request', payload: parsed.payload });
+      } else {
+        setShareRoute({ type: 'reply', payload: parsed.payload });
+      }
+    };
+    syncRoute();
+    window.addEventListener('hashchange', syncRoute);
+    return () => window.removeEventListener('hashchange', syncRoute);
+  }, []);
+
   // Restore the request and review saved in this browser (if any).
   useEffect(() => {
     const saved = loadPersistedState();
@@ -97,7 +166,13 @@ export function BriefReadyApp() {
       setText(saved.text || (saved.result ? saved.result.originalText : ''));
       if (saved.result && saved.workspace) {
         setResult(saved.result);
-        setWorkspace(saved.workspace);
+        setWorkspace({
+          ...saved.workspace,
+          historyEnabled: saved.workspace.historyEnabled ?? false,
+          changeLog: saved.workspace.changeLog ?? [],
+          clientNotes: saved.workspace.clientNotes ?? [],
+          replyDecisions: saved.workspace.replyDecisions ?? {},
+        });
         setPhase('review');
       }
     }
@@ -109,6 +184,48 @@ export function BriefReadyApp() {
     if (!hydrated) return;
     savePersistedState({ version: 1, text, result, workspace });
   }, [hydrated, text, result, workspace]);
+
+  useEffect(() => {
+    if (shareRoute?.type !== 'reply' || !hydrated || !workspace || workspace.clientRequestId !== shareRoute.payload.id) {
+      setReplyLoading(false);
+      setReplyError(null);
+      return;
+    }
+
+    const reply = shareRoute.payload;
+    const analysisText = buildClientReplyAnalysisText([
+      ...reply.answers.map((answer) => ({ fieldKey: answer.fieldKey, answer: answer.answer })),
+      ...reply.corrections.map((correction) => ({ fieldKey: correction.fieldKey, answer: correction.correctedValue })),
+    ]);
+    if (analysisText.trim().length < MIN_REQUEST_CHARS) {
+      setClassifiedReply({ replyId: reply.id, items: createClientReplyReviewItems(reply, null) });
+      setReplyLoading(false);
+      setReplyError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 35_000);
+    setReplyLoading(true);
+    setReplyError(null);
+    void analyze(analysisText, controller.signal)
+      .then((raw) => {
+        if (!isAnalysisResult(raw)) throw new Error('This reply could not be checked. Paste the link again or ask for a new one.');
+        setClassifiedReply({ replyId: reply.id, items: createClientReplyReviewItems(reply, raw) });
+      })
+      .catch((caught) => {
+        const aborted = caught instanceof Error && caught.name === 'AbortError';
+        setReplyError(aborted ? 'Checking the reply took too long. Try opening the link again.' : caught instanceof Error ? caught.message : 'Could not check this reply.');
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        setReplyLoading(false);
+      });
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [shareRoute, hydrated, workspace?.clientRequestId]);
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'success') => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -150,6 +267,10 @@ export function BriefReadyApp() {
         fields: toEditableFields(analysis.fields),
         checklist: initChecklist(analysis.fields),
         ...initQuestionState(analysis.fields),
+        historyEnabled: false,
+        changeLog: [],
+        clientNotes: [],
+        replyDecisions: {},
       });
       setPhase('review');
       window.scrollTo({ top: 0 });
@@ -193,17 +314,30 @@ export function BriefReadyApp() {
   }, [text, hasEditedReview, runAnalyze]);
 
   const applyField = useCallback(
-    (key: FieldKey, updater: (field: EditableField) => EditableField) => {
+    (key: FieldKey, updater: (field: EditableField) => EditableField, logChange = true) => {
       setWorkspace((current) => {
         if (!current) return current;
+        const before = current.fields.find((field) => field.key === key);
         const nextFields = current.fields.map((field) =>
           field.key === key ? updater(field) : field
         );
+        const after = nextFields.find((field) => field.key === key);
+        const changeLog =
+          logChange && current.historyEnabled && before && after && fieldHistoryValue(before) !== fieldHistoryValue(after)
+            ? addHistoryEntry(current.changeLog, {
+                actor: 'me',
+                fieldKey: key,
+                fieldLabel: after.label,
+                from: fieldHistoryValue(before),
+                to: fieldHistoryValue(after),
+              })
+            : current.changeLog;
         return {
           ...current,
           ...syncQuestions(current, nextFields),
           fields: nextFields,
           checklist: syncChecklist(current.checklist, current.fields, nextFields),
+          changeLog,
         };
       });
     },
@@ -216,7 +350,7 @@ export function BriefReadyApp() {
   );
 
   const handleFieldDraftChange = useCallback(
-    (key: FieldKey, draft: string) => applyField(key, (field) => editFieldDraft(field, draft)),
+    (key: FieldKey, draft: string) => applyField(key, (field) => editFieldDraft(field, draft), false),
     [applyField]
   );
 
@@ -243,6 +377,137 @@ export function BriefReadyApp() {
   const handleQuestionsChange = useCallback((items: QuestionItem[]) => {
     setWorkspace((current) => (current ? { ...current, ...applyQuestionChanges(current, items) } : current));
   }, []);
+
+  const handleAskClient = useCallback((): string | null => {
+    if (!workspace) return null;
+    try {
+      const id = makeId('review');
+      const payload = createClientRequestPayload(id, workspace.fields, workspace.questions);
+      const link = `${window.location.origin}${window.location.pathname}${window.location.search}${encodeClientLink(payload)}`;
+      setWorkspace((current) => current ? { ...current, clientRequestId: id } : current);
+      return link;
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : 'Could not create a client link.', 'error');
+      return null;
+    }
+  }, [workspace, showToast]);
+
+  const handleCopyClientLink = useCallback(async (link: string) => {
+    try {
+      await copyTextToClipboard(link);
+      showToast('Client review link copied.');
+    } catch {
+      showToast('Couldn’t reach the clipboard. Select the link and copy it manually.', 'error');
+    }
+  }, [showToast]);
+
+  const handleOpenReplyLink = useCallback((input: string): string | null => {
+    const parsed = parseClientLink(input);
+    if (!parsed.ok) return parsed.error;
+    if (parsed.payload.type !== 'reply') {
+      return 'This is the original client question link. Paste the reply link the client sent back.';
+    }
+    const hash = encodeClientLink(parsed.payload);
+    setClassifiedReply(null);
+    setReplyError(null);
+    window.location.hash = hash.slice(1);
+    return null;
+  }, []);
+
+  const handleHistoryEnabledChange = useCallback((enabled: boolean) => {
+    setWorkspace((current) => current ? { ...current, historyEnabled: enabled } : current);
+  }, []);
+
+  const handleClientReplyDecision = useCallback((item: ClientReplyReviewItem, decision: 'accepted' | 'rejected') => {
+    if (shareRoute?.type !== 'reply') return;
+    const replyId = shareRoute.payload.id;
+    const decisionKey = clientReplyDecisionKey(replyId, item.id);
+    setWorkspace((current) => {
+      if (!current || current.replyDecisions?.[decisionKey]) return current;
+
+      let nextFields = current.fields;
+      let changeLog = current.changeLog ?? [];
+      let clientNotes = current.clientNotes ?? [];
+
+      if (decision === 'accepted') {
+        if (item.fieldKey) {
+          const before = current.fields.find((field) => field.key === item.fieldKey);
+          if (before) {
+            nextFields = current.fields.map((field) => {
+              if (field.key !== item.fieldKey) return field;
+              const previousEvidence = item.kind === 'correction'
+                ? field.evidence.map((evidence) => ({
+                    ...evidence,
+                    state: 'unclear' as const,
+                    reason: 'The client marked this earlier line as wrong.',
+                  }))
+                : field.evidence;
+              return {
+                ...field,
+                state: item.state,
+                value: item.state === 'confirmed' ? item.value : 'To be confirmed',
+                draft: undefined,
+                changedBy: 'client' as const,
+                evidence: item.evidence ? [...previousEvidence, item.evidence] : previousEvidence,
+                why: item.reason,
+              };
+            });
+            const after = nextFields.find((field) => field.key === item.fieldKey)!;
+            if (current.historyEnabled && fieldHistoryValue(before) !== fieldHistoryValue(after)) {
+              changeLog = addHistoryEntry(changeLog, {
+                actor: 'client',
+                fieldKey: item.fieldKey,
+                fieldLabel: item.fieldLabel,
+                from: fieldHistoryValue(before),
+                to: fieldHistoryValue(after),
+              });
+            }
+          }
+        } else {
+          clientNotes = [...clientNotes, `${item.fieldLabel}: ${item.answer}`.slice(0, 500)].slice(-30);
+          if (current.historyEnabled) {
+            changeLog = addHistoryEntry(changeLog, {
+              actor: 'client',
+              fieldKey: null,
+              fieldLabel: item.fieldLabel,
+              from: 'Open custom question',
+              to: item.answer.slice(0, 300),
+            });
+          }
+        }
+      } else if (current.historyEnabled) {
+        changeLog = addHistoryEntry(changeLog, {
+          actor: 'me',
+          fieldKey: item.fieldKey,
+          fieldLabel: item.fieldLabel,
+          from: 'Client reply pending',
+          to: 'Rejected; brief unchanged',
+        });
+      }
+
+      const replyDecisions = Object.fromEntries(
+        [...Object.entries(current.replyDecisions ?? {}), [decisionKey, decision]].slice(-100)
+      ) as Record<string, 'accepted' | 'rejected'>;
+      return {
+        ...current,
+        ...syncQuestions(current, nextFields),
+        fields: nextFields,
+        checklist: syncChecklist(current.checklist, current.fields, nextFields),
+        changeLog,
+        clientNotes,
+        replyDecisions,
+      };
+    });
+  }, [shareRoute]);
+
+  const handleAcceptClientReply = useCallback(
+    (item: ClientReplyReviewItem) => handleClientReplyDecision(item, 'accepted'),
+    [handleClientReplyDecision]
+  );
+  const handleRejectClientReply = useCallback(
+    (item: ClientReplyReviewItem) => handleClientReplyDecision(item, 'rejected'),
+    [handleClientReplyDecision]
+  );
 
   const handleCopy = useCallback(
     async (kind: CopyKind) => {
@@ -324,9 +589,35 @@ export function BriefReadyApp() {
 
   const handleCancelReplace = useCallback(() => setPendingReplace(null), []);
 
+  const handleReturnFromClientLink = useCallback(() => {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    setShareRoute(null);
+    setClassifiedReply(null);
+    setReplyError(null);
+  }, []);
+
   const hasExistingReview = Boolean(result && workspace);
   const canReturnToReview = Boolean(hasExistingReview && result && text.trim() === result.originalText);
   const inReview = phase === 'review' && result !== null && workspace !== null;
+  const matchingReply = shareRoute?.type === 'reply' && workspace?.clientRequestId === shareRoute.payload.id;
+  const clientReplyItems = matchingReply && classifiedReply?.replyId === shareRoute.payload.id
+    ? classifiedReply.items
+    : [];
+
+  if (shareRoute?.type === 'request') {
+    return <ClientClarificationPage request={shareRoute.payload} />;
+  }
+  if (shareRoute?.type === 'error') {
+    return <ClientLinkErrorScreen message={shareRoute.message} onReturn={handleReturnFromClientLink} />;
+  }
+  if (shareRoute?.type === 'reply') {
+    if (!hydrated) {
+      return <ClientLinkLoadingScreen />;
+    }
+    if (!result || !workspace || workspace.clientRequestId !== shareRoute.payload.id) {
+      return <ClientReplyMissingScreen hasSavedReview={Boolean(result && workspace)} onReturn={handleReturnFromClientLink} />;
+    }
+  }
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -434,6 +725,20 @@ export function BriefReadyApp() {
           onChecklistChange={handleChecklistChange}
           onQuestionsChange={handleQuestionsChange}
           onCopy={handleCopy}
+          initialTab={shareRoute?.type === 'reply' ? 'questions' : 'brief'}
+          onAskClient={handleAskClient}
+          onCopyClientLink={handleCopyClientLink}
+          onOpenReplyLink={handleOpenReplyLink}
+          historyEnabled={workspace.historyEnabled ?? false}
+          changeLog={workspace.changeLog ?? []}
+          clientNotes={workspace.clientNotes ?? []}
+          onHistoryEnabledChange={handleHistoryEnabledChange}
+          clientReplyItems={clientReplyItems}
+          replyDecisions={workspace.replyDecisions ?? {}}
+          replyLoading={Boolean(matchingReply && replyLoading)}
+          replyError={matchingReply ? replyError : null}
+          onAcceptClientReply={handleAcceptClientReply}
+          onRejectClientReply={handleRejectClientReply}
         />
       ) : (
         <PasteScreen
@@ -497,5 +802,39 @@ export function BriefReadyApp() {
         )}
       </div>
     </div>
+  );
+}
+
+function ClientLinkLoadingScreen() {
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-xl items-center px-4">
+      <p role="status" className="rounded-2xl border border-edge bg-card p-5 text-sm text-muted">Loading the saved review for this client reply…</p>
+    </main>
+  );
+}
+
+function ClientLinkErrorScreen({ message, onReturn }: { message: string; onReturn: () => void }) {
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-4" data-testid="client-link-error">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">BriefReady client link</p>
+      <h1 className="mt-2 text-2xl font-bold text-paper">This link needs a fresh copy</h1>
+      <p role="alert" className="mt-3 rounded-2xl border border-warn/35 bg-warn/[0.06] p-4 text-sm leading-6 text-muted">{message}</p>
+      <Button type="button" variant="secondary" onClick={onReturn} className="mt-4 self-start">Return to BriefReady</Button>
+    </main>
+  );
+}
+
+function ClientReplyMissingScreen({ hasSavedReview, onReturn }: { hasSavedReview: boolean; onReturn: () => void }) {
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-4" data-testid="client-reply-not-found">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">BriefReady client reply</p>
+      <h1 className="mt-2 text-2xl font-bold text-paper">This reply needs its saved review</h1>
+      <p className="mt-3 rounded-2xl border border-warn/35 bg-warn/[0.06] p-4 text-sm leading-6 text-muted">
+        {hasSavedReview
+          ? 'This reply belongs to a different review. Open it in the browser where you created that review, or paste it into that review’s Questions tab.'
+          : 'This review isn’t saved in this browser. Open the reply link in the browser where you created the review, or paste it into that review’s Questions tab.'}
+      </p>
+      <Button type="button" variant="secondary" onClick={onReturn} className="mt-4 self-start">Return to BriefReady</Button>
+    </main>
   );
 }

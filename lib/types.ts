@@ -35,7 +35,7 @@ export interface Evidence {
   /** Trigger words found (hedge / negation / vague term). */
   flags: string[];
   /** Which layer proposed the quote. */
-  source: 'ai' | 'rules';
+  source: 'ai' | 'rules' | 'client';
   /** Clean, server-derived label for this piece of evidence (never model-written prose). */
   value: string;
 }
@@ -111,4 +111,14 @@ export interface QuestionItem {
   impact: string;
   priority: QuestionPriority;
   fieldLabel: string;
+}
+
+export interface ChangeLogEntry {
+  id: string;
+  actor: 'client' | 'me';
+  fieldKey: FieldKey | null;
+  fieldLabel: string;
+  from: string;
+  to: string;
+  at: string;
 }

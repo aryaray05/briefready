@@ -13,17 +13,20 @@ import {
 } from 'lucide-react';
 import { BriefTab } from '@/components/brief-tab';
 import { ChecklistTab } from '@/components/checklist-tab';
+import { ClientReplyReview, type ClientReplyDecision } from '@/components/client-reply-review';
 import { QuestionsTab } from '@/components/questions-tab';
 import { SourcePanel, type ActiveRange } from '@/components/source-panel';
 import { STATE_DOT } from '@/components/ui/state-badge';
 import type {
   AnalysisResult,
+  ChangeLogEntry,
   ChecklistItem,
   Evidence,
   FieldKey,
   FieldState,
   QuestionItem,
 } from '@/lib/types';
+import type { ClientReplyReviewItem } from '@/lib/client-clarification';
 import { cn } from '@/lib/utils';
 import {
   STATE_LABEL,
@@ -46,6 +49,20 @@ interface ReviewWorkspaceProps {
   onChecklistChange: (items: ChecklistItem[]) => void;
   onQuestionsChange: (items: QuestionItem[]) => void;
   onCopy: (kind: CopyKind) => void;
+  initialTab?: TabKey;
+  onAskClient: () => string | null;
+  onCopyClientLink: (link: string) => void;
+  onOpenReplyLink: (link: string) => string | null;
+  historyEnabled: boolean;
+  changeLog: ChangeLogEntry[];
+  clientNotes: string[];
+  onHistoryEnabledChange: (enabled: boolean) => void;
+  clientReplyItems: ClientReplyReviewItem[];
+  replyDecisions: Record<string, ClientReplyDecision>;
+  replyLoading: boolean;
+  replyError: string | null;
+  onAcceptClientReply: (item: ClientReplyReviewItem) => void;
+  onRejectClientReply: (item: ClientReplyReviewItem) => void;
 }
 
 type TabKey = 'brief' | 'checklist' | 'questions';
@@ -64,8 +81,22 @@ export function ReviewWorkspace({
   onChecklistChange,
   onQuestionsChange,
   onCopy,
+  initialTab = 'brief',
+  onAskClient,
+  onCopyClientLink,
+  onOpenReplyLink,
+  historyEnabled,
+  changeLog,
+  clientNotes,
+  onHistoryEnabledChange,
+  clientReplyItems,
+  replyDecisions,
+  replyLoading,
+  replyError,
+  onAcceptClientReply,
+  onRejectClientReply,
 }: ReviewWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<TabKey>('brief');
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [activeRange, setActiveRange] = useState<ActiveRange | null>(null);
   // On phones the original request starts collapsed and opens when a quote is tapped.
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -283,7 +314,28 @@ export function ReviewWorkspace({
               <ChecklistTab items={checklist} onChange={onChecklistChange} onCopy={() => onCopy('checklist')} />
             )}
             {activeTab === 'questions' && (
-              <QuestionsTab items={questions} onChange={onQuestionsChange} onCopy={() => onCopy('questions')} />
+              <>
+                <QuestionsTab
+                  items={questions}
+                  onChange={onQuestionsChange}
+                  onCopy={() => onCopy('questions')}
+                  onAskClient={onAskClient}
+                  onCopyClientLink={onCopyClientLink}
+                  onOpenReplyLink={onOpenReplyLink}
+                  historyEnabled={historyEnabled}
+                  changeLog={changeLog}
+                  clientNotes={clientNotes}
+                  onHistoryEnabledChange={onHistoryEnabledChange}
+                />
+                {replyLoading && <p role="status" className="mt-4 text-sm text-muted">Checking the client replies with the brief rules…</p>}
+                {replyError && <p role="alert" className="mt-4 rounded-xl border border-bad/40 bg-bad/10 p-3 text-sm text-[#fda4af]">{replyError}</p>}
+                <ClientReplyReview
+                  items={clientReplyItems}
+                  decisions={replyDecisions}
+                  onAccept={onAcceptClientReply}
+                  onReject={onRejectClientReply}
+                />
+              </>
             )}
           </div>
         </section>

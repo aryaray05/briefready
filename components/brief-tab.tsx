@@ -77,6 +77,7 @@ export function BriefTab({
 
   const renderField = (field: EditableField) => {
     const edited = isFieldEdited(field);
+    const changedByClient = field.changedBy === 'client';
     const unresolved = field.state !== 'confirmed';
     const noEvidence = field.evidence.length === 0;
     const whyId = `why-${field.key}`;
@@ -115,7 +116,7 @@ export function BriefTab({
                     className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent"
                   >
                     <PencilLine className="h-3 w-3" aria-hidden="true" />
-                    Edited by you
+                    {changedByClient ? 'Changed by client' : 'Edited by you'}
                   </span>
                 )}
               </span>
@@ -279,7 +280,7 @@ export function BriefTab({
           {/* Evidence */}
           <div className="mt-3.5 border-t border-edge/70 pt-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
-              Evidence from the request
+              Evidence and client replies
             </p>
 
             {noEvidence ? (
@@ -290,39 +291,55 @@ export function BriefTab({
               <>
                 <ul className="mt-2 space-y-2">
                   {field.evidence.map((ev) => {
-                    const isActive = activeKey === ev.id;
+                    const isActive = ev.source !== 'client' && activeKey === ev.id;
+                    const cardContent = (
+                      <>
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <EvidenceStateChip state={ev.state} />
+                          <span className="text-sm font-medium leading-6 text-paper">
+                            &ldquo;{ev.quote}&rdquo;
+                          </span>
+                          {ev.source === 'ai' && (
+                            <span className="rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+                              AI quote · verified
+                            </span>
+                          )}
+                          {ev.source === 'client' && (
+                            <span className="rounded-full border border-good/40 bg-good/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#6ee7b7]">
+                              Client reply
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-1 block text-xs leading-5 text-muted">{ev.reason}</span>
+                        {ev.source !== 'client' && ev.sentence.trim() !== ev.quote.trim() && (
+                          <span className="mt-1 block text-xs leading-5 text-muted/80">
+                            In context: &ldquo;{ev.sentence}&rdquo;
+                          </span>
+                        )}
+                      </>
+                    );
                     return (
                       <li key={ev.id}>
-                        <button
-                          type="button"
-                          aria-pressed={isActive}
-                          data-testid={`evidence-${ev.id}`}
-                          onClick={() => onShowEvidence(ev)}
-                          className={cn(
-                            'w-full rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                            isActive
-                              ? 'border-accent/60 bg-accent/10'
-                              : 'border-edge/80 bg-panel/60 hover:border-accent/40 hover:bg-panel'
-                          )}
-                        >
-                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <EvidenceStateChip state={ev.state} />
-                            <span className="text-sm font-medium leading-6 text-paper">
-                              &ldquo;{ev.quote}&rdquo;
-                            </span>
-                            {ev.source === 'ai' && (
-                              <span className="rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
-                                AI quote · verified
-                              </span>
+                        {ev.source === 'client' ? (
+                          <div data-testid={`evidence-${ev.id}`} className="w-full rounded-xl border border-edge/80 bg-panel/60 px-3 py-2.5 text-left">
+                            {cardContent}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-pressed={isActive}
+                            data-testid={`evidence-${ev.id}`}
+                            onClick={() => onShowEvidence(ev)}
+                            className={cn(
+                              'w-full rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                              isActive
+                                ? 'border-accent/60 bg-accent/10'
+                                : 'border-edge/80 bg-panel/60 hover:border-accent/40 hover:bg-panel'
                             )}
-                          </span>
-                          <span className="mt-1 block text-xs leading-5 text-muted">{ev.reason}</span>
-                          {ev.sentence.trim() !== ev.quote.trim() && (
-                            <span className="mt-1 block text-xs leading-5 text-muted/80">
-                              In context: &ldquo;{ev.sentence}&rdquo;
-                            </span>
-                          )}
-                        </button>
+                          >
+                            {cardContent}
+                          </button>
+                        )}
                       </li>
                     );
                   })}

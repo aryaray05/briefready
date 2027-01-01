@@ -1,4 +1,4 @@
-import type { AnalysisResult, ChecklistItem, QuestionItem } from './types';
+import type { AnalysisResult, ChangeLogEntry, ChecklistItem, QuestionItem } from './types';
 import { FIELD_KEYS } from './types';
 import {
   isAnalysisResult,
@@ -21,6 +21,11 @@ export interface StorageLike {
 export interface StoredWorkspace extends QuestionSyncState {
   fields: EditableField[];
   checklist: ChecklistItem[];
+  clientRequestId?: string;
+  historyEnabled?: boolean;
+  changeLog?: ChangeLogEntry[];
+  clientNotes?: string[];
+  replyDecisions?: Record<string, 'accepted' | 'rejected'>;
 }
 
 export interface PersistedState {
@@ -47,7 +52,28 @@ function isEditableField(raw: unknown): raw is EditableField {
   if (typeof f.originalState !== 'string' || !FIELD_STATES.has(f.originalState)) return false;
   if (typeof f.originalValue !== 'string') return false;
   if (f.draft !== undefined && typeof f.draft !== 'string') return false;
+  if (f.changedBy !== undefined && f.changedBy !== 'client' && f.changedBy !== 'me') return false;
   return true;
+}
+
+function isChangeLogEntry(raw: unknown): raw is ChangeLogEntry {
+  if (!raw || typeof raw !== 'object') return false;
+  const entry = raw as Record<string, unknown>;
+  return (
+    typeof entry.id === 'string' && entry.id.length <= 100 &&
+    (entry.actor === 'client' || entry.actor === 'me') &&
+    isFieldKeyOrNull(entry.fieldKey) &&
+    typeof entry.fieldLabel === 'string' && entry.fieldLabel.length <= 80 &&
+    typeof entry.from === 'string' && entry.from.length <= 400 &&
+    typeof entry.to === 'string' && entry.to.length <= 400 &&
+    typeof entry.at === 'string' && entry.at.length <= 40
+  );
+}
+
+function isReplyDecisionMap(raw: unknown): raw is Record<string, 'accepted' | 'rejected'> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  return entries.length <= 100 && entries.every(([key, value]) => key.length <= 200 && (value === 'accepted' || value === 'rejected'));
 }
 
 function isChecklistItem(raw: unknown): raw is ChecklistItem {
@@ -89,6 +115,11 @@ export function isStoredWorkspace(raw: unknown): raw is StoredWorkspace {
   if (!Array.isArray(w.archivedQuestions) || !w.archivedQuestions.every(isQuestion)) return false;
   if (!Array.isArray(w.deletedQuestionKeys)) return false;
   if (!w.deletedQuestionKeys.every((key) => typeof key === 'string' && VALID_FIELD_KEYS.has(key))) return false;
+  if (w.clientRequestId !== undefined && (typeof w.clientRequestId !== 'string' || w.clientRequestId.length > 100)) return false;
+  if (w.historyEnabled !== undefined && typeof w.historyEnabled !== 'boolean') return false;
+  if (w.changeLog !== undefined && (!Array.isArray(w.changeLog) || w.changeLog.length > 100 || !w.changeLog.every(isChangeLogEntry))) return false;
+  if (w.clientNotes !== undefined && (!Array.isArray(w.clientNotes) || w.clientNotes.length > 30 || !w.clientNotes.every((note) => typeof note === 'string' && note.length <= 500))) return false;
+  if (w.replyDecisions !== undefined && !isReplyDecisionMap(w.replyDecisions)) return false;
   return true;
 }
 

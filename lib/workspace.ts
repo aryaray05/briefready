@@ -28,6 +28,7 @@ export interface EditableField extends BriefField {
   originalValue: string;
   /** Text typed for an Unclear / Missing field — applied only when the user presses Confirm. */
   draft?: string;
+  changedBy?: 'client' | 'me';
 }
 
 export const STATE_LABEL: Record<FieldState, string> = {
@@ -51,7 +52,7 @@ export function isFieldEdited(field: Pick<EditableField, 'state' | 'value' | 'or
 }
 
 export function editFieldValue(field: EditableField, value: string): EditableField {
-  return { ...field, value, draft: undefined };
+  return { ...field, value, draft: undefined, changedBy: 'me' };
 }
 
 /** Text shown in an Unclear / Missing field's input: the draft, or preserved confirmed text. */
@@ -67,7 +68,7 @@ export function editFieldDraft(field: EditableField, draft: string): EditableFie
 
 /** Apply the typed draft (or preserved text) and mark the field Confirmed. */
 export function confirmField(field: EditableField): EditableField {
-  return { ...field, state: 'confirmed', value: draftValueOf(field), draft: undefined };
+  return { ...field, state: 'confirmed', value: draftValueOf(field), draft: undefined, changedBy: 'me' };
 }
 
 /**
@@ -77,26 +78,27 @@ export function confirmField(field: EditableField): EditableField {
  */
 export function editFieldState(field: EditableField, state: FieldState): EditableField {
   if (state === 'confirmed') {
-    return { ...field, state, value: draftValueOf(field), draft: undefined };
+    return { ...field, state, value: draftValueOf(field), draft: undefined, changedBy: 'me' };
   }
   if (field.state === 'confirmed' && field.value !== TO_BE_CONFIRMED) {
-    return { ...field, state, draft: field.draft ?? field.value };
+    return { ...field, state, draft: field.draft ?? field.value, changedBy: 'me' };
   }
-  return { ...field, state };
+  return { ...field, state, changedBy: 'me' };
 }
 
 export function resetField(field: EditableField): EditableField {
-  return { ...field, state: field.originalState, value: field.originalValue, draft: undefined };
+  return { ...field, state: field.originalState, value: field.originalValue, draft: undefined, changedBy: 'me' };
 }
 
 export function explainField(field: EditableField): string {
   if (!isFieldEdited(field)) return field.why;
+  const actor = field.changedBy === 'client' ? 'The client' : 'You';
   const parts: string[] = [];
   if (field.state !== field.originalState) {
-    parts.push(`You changed the label from ${STATE_LABEL[field.originalState]} to ${STATE_LABEL[field.state]}.`);
+    parts.push(`${actor} changed the label from ${STATE_LABEL[field.originalState]} to ${STATE_LABEL[field.state]}.`);
   }
   if (field.value !== field.originalValue) {
-    parts.push('You edited the value.');
+    parts.push(`${actor} edited the value.`);
   }
   if (field.state === 'confirmed') {
     const hasConfirmed = field.evidence.some((e) => e.state === 'confirmed');
@@ -621,7 +623,7 @@ export function isBriefField(raw: unknown): raw is BriefField {
     if (typeof e.reason !== 'string' || typeof e.value !== 'string') return false;
     if (typeof e.start !== 'number' || typeof e.end !== 'number') return false;
     if (typeof e.state !== 'string' || !EVIDENCE_STATES.has(e.state)) return false;
-    if (e.source !== 'ai' && e.source !== 'rules') return false;
+    if (e.source !== 'ai' && e.source !== 'rules' && e.source !== 'client') return false;
     if (!Array.isArray(e.flags)) return false;
   }
   return true;

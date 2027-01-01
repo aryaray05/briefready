@@ -208,7 +208,7 @@ const URGENCY_PHRASES = [
   'end of (?:the )?(?:week|month|day)',
   'end of (?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)',
   '(?:by|before|until|in)\\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b(?!\\s+\\d{1,2}(?:st|nd|rd|th)?\\b)',
-  '(?:by|before|until|in)\\s+(?:spring|summer|autumn|fall|winter|20\\d{2})\\b',
+  '(?:by|before|until|in)\\s+(?:spring|summer|autumn|fall|winter|20\\d{2}(?!-\\d{2}-\\d{2}))\\b',
   '\\bQ[1-4](?:\\s+20\\d{2})?\\b',
   '(?:by\\s+)?(?:this|next)\\s+quarter\\b',
   'by (?:this |next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)',
@@ -226,6 +226,7 @@ const URGENCY_RE = listRegex(URGENCY_PHRASES, 'gi');
 const BUDGET_STRONG_PHRASES = [
   'not too expensive',
   'not expensive',
+  'some budget',
   'within (?:our|the|my) budget',
   'budget[- ]friendly',
   'low[- ]cost',
