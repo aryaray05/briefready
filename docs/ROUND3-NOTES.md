@@ -43,5 +43,5 @@ You can also add another pasted source or upload a `.txt`, selectable-text PDF o
 - Scanned PDFs without selectable text are not OCR'd.
 - WhatsApp cleanup recognizes common export timestamps and system lines. Choose the correct client sender; only that sender's messages are included.
 - Scope Guard uses deterministic patterns. Wording it cannot classify is listed for review, and one brief supports version 1 plus one approved version 2.
-- The Part A fix was previously merged to `main`. The B1, B2 and B3 commits from `round3` have not been merged to `main` or deployed to `gh-pages`; the existing public Pages link does not show these changes yet.
+- `main` now has revert commit `c56439c`; its current tree matches pre-Part-A commit `0ded749`. Part A and B1, B2 and B3 remain on `round3`. `gh-pages` is still the prior published build and does not show these changes yet.
 - No moderated usability study or live Gemini test was run.
