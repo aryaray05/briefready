@@ -38,6 +38,11 @@ export interface Evidence {
   source: 'ai' | 'rules' | 'client';
   /** Clean, server-derived label for this piece of evidence (never model-written prose). */
   value: string;
+  /** Named document that supplied this quote, when a multi-source review is active. */
+  sourceName?: string;
+  sourceId?: string;
+  /** Page, paragraph or WhatsApp message date within the named document. */
+  location?: string;
 }
 
 export interface BriefField {

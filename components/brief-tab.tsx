@@ -299,6 +299,11 @@ export function BriefTab({
                           <span className="text-sm font-medium leading-6 text-paper">
                             &ldquo;{ev.quote}&rdquo;
                           </span>
+                          {ev.sourceName && (
+                            <span className="basis-full text-[10px] font-semibold uppercase tracking-wide text-muted">
+                              Source: {ev.sourceName}{ev.location ? ` · ${ev.location}` : ''}
+                            </span>
+                          )}
                           {ev.source === 'ai' && (
                             <span className="rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
                               AI quote · verified

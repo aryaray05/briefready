@@ -1,0 +1,63 @@
+[
+  {
+    "id": "brief-a",
+    "name": "Kickoff brief",
+    "kind": "text",
+    "text": "We need a 5-page website. Features: a blog. Budget is ₹40,000. Launch by 15 March 2027."
+  },
+  {
+    "id": "email-budget",
+    "name": "Budget email",
+    "kind": "text",
+    "text": "Budget is ₹50,000."
+  },
+  {
+    "id": "email-deadline",
+    "name": "Schedule email",
+    "kind": "text",
+    "text": "Launch by 1 April 2027."
+  },
+  {
+    "id": "scope-update",
+    "name": "Scope update",
+    "kind": "text",
+    "text": "We need a 7-page website."
+  },
+  {
+    "id": "client-refusal",
+    "name": "Client feature correction",
+    "kind": "text",
+    "text": "We do not need a blog."
+  },
+  {
+    "id": "add-feature",
+    "name": "Feature email",
+    "kind": "text",
+    "text": "We need a contact form."
+  },
+  {
+    "id": "duplicate-budget",
+    "name": "Budget confirmation",
+    "kind": "text",
+    "text": "Budget is ₹40,000."
+  },
+  {
+    "id": "duplicate-pages",
+    "name": "Page count confirmation",
+    "kind": "text",
+    "text": "We need a 5-page website."
+  },
+  {
+    "id": "whatsapp-export",
+    "name": "WhatsApp export",
+    "kind": "txt",
+    "clientName": "Client",
+    "text": "[3/1/27, 10:00 AM] Client: We need online payments.\n[3/1/27, 10:02 AM] Freelancer: Budget is ₹99,000.\n[3/1/27, 10:04 AM] Client: Budget is ₹40,000.\n[3/1/27, 10:06 AM] Client changed the subject to \"Project\""
+  },
+  {
+    "id": "assets-email",
+    "name": "Assets email",
+    "kind": "text",
+    "text": "We will provide the copy and product photos."
+  }
+]

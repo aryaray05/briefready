@@ -275,6 +275,11 @@ function parseCalendarDates(text: string): ParsedDateParts[] {
   return out;
 }
 
+/** Stable keys used to compare deadline dates across separately analyzed sources. */
+export function calendarDateKeys(text: string): string[] {
+  return parseCalendarDates(text).map((date) => date.key);
+}
+
 function resolveNow(now?: Date | string | number): Date {
   if (now == null) return new Date();
   const parsed = now instanceof Date ? now : new Date(now);
@@ -353,7 +358,7 @@ function parseMoneyValues(text: string): MoneyValue[] {
 }
 
 /** Keys describe distinct budget values; a range collapses into a single key. */
-function budgetKeysFromText(text: string): string[] {
+export function budgetKeysFromText(text: string): string[] {
   const keys: string[] = [];
   const rangeSpans: { start: number; end: number }[] = [];
   for (const m of execAll(text, BUDGET_RANGE_RE)) {

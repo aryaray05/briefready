@@ -1,4 +1,5 @@
 import type { AnalysisResult, ChangeLogEntry, ChecklistItem, QuestionItem } from './types';
+import { MAX_SOURCE_DOCUMENTS, isSourceDocument, type SourceDocument } from './source-documents';
 import { FIELD_KEYS } from './types';
 import {
   isAnalysisResult,
@@ -26,6 +27,7 @@ export interface StoredWorkspace extends QuestionSyncState {
   changeLog?: ChangeLogEntry[];
   clientNotes?: string[];
   replyDecisions?: Record<string, 'accepted' | 'rejected'>;
+  sourceSignature?: string;
 }
 
 export interface PersistedState {
@@ -36,6 +38,10 @@ export interface PersistedState {
   result: AnalysisResult | null;
   /** The editable review (fields, checklist, questions), or null when there is none. */
   workspace: StoredWorkspace | null;
+  /** Additional named sources and the primary source name for the current input. */
+  sourceName?: string;
+  clientName?: string;
+  sourceDocuments?: SourceDocument[];
 }
 
 const VALID_FIELD_KEYS = new Set<string>(FIELD_KEYS);
@@ -120,6 +126,7 @@ export function isStoredWorkspace(raw: unknown): raw is StoredWorkspace {
   if (w.changeLog !== undefined && (!Array.isArray(w.changeLog) || w.changeLog.length > 100 || !w.changeLog.every(isChangeLogEntry))) return false;
   if (w.clientNotes !== undefined && (!Array.isArray(w.clientNotes) || w.clientNotes.length > 30 || !w.clientNotes.every((note) => typeof note === 'string' && note.length <= 500))) return false;
   if (w.replyDecisions !== undefined && !isReplyDecisionMap(w.replyDecisions)) return false;
+  if (w.sourceSignature !== undefined && (typeof w.sourceSignature !== 'string' || w.sourceSignature.length > 100)) return false;
   return true;
 }
 
@@ -160,15 +167,23 @@ export function parsePersistedState(raw: string | null): PersistedState | null {
   if (!data || typeof data !== 'object') return null;
   const v = data as Record<string, unknown>;
   if (v.version !== 1 || typeof v.text !== 'string') return null;
+  if (v.sourceName !== undefined && (typeof v.sourceName !== 'string' || v.sourceName.length > 120)) return null;
+  if (v.clientName !== undefined && (typeof v.clientName !== 'string' || v.clientName.length > 120)) return null;
+  if (v.sourceDocuments !== undefined && (!Array.isArray(v.sourceDocuments) || v.sourceDocuments.length >= MAX_SOURCE_DOCUMENTS || !v.sourceDocuments.every(isSourceDocument))) return null;
+  const extra = {
+    ...(typeof v.sourceName === 'string' ? { sourceName: v.sourceName } : {}),
+    ...(typeof v.clientName === 'string' ? { clientName: v.clientName } : {}),
+    ...(Array.isArray(v.sourceDocuments) ? { sourceDocuments: v.sourceDocuments } : {}),
+  };
 
   if (v.result === null) {
     // No analyzed review: keep the request text only.
     if (v.workspace !== null) return null;
-    return { version: 1, text: v.text, result: null, workspace: null };
+    return { version: 1, text: v.text, result: null, workspace: null, ...extra };
   }
   if (!isAnalysisResult(v.result)) return null;
   if (!isStoredWorkspace(v.workspace)) return null;
-  return { version: 1, text: v.text, result: v.result, workspace: v.workspace };
+  return { version: 1, text: v.text, result: v.result, workspace: v.workspace, ...extra };
 }
 
 function defaultStorage(): StorageLike | null {
@@ -196,7 +211,7 @@ export function savePersistedState(state: PersistedState, storage?: StorageLike 
   const store = storage === undefined ? defaultStorage() : storage;
   if (!store) return;
   try {
-    if (state.text.length === 0 && state.result === null) {
+    if (state.text.length === 0 && state.result === null && (state.sourceDocuments?.length ?? 0) === 0) {
       store.removeItem(STORAGE_KEY);
     } else {
       store.setItem(STORAGE_KEY, serializePersistedState(state));

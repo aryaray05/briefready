@@ -283,6 +283,20 @@ describe('Task 8 — storage adapter is defensive', () => {
     expect(storage.data.has(STORAGE_KEY)).toBe(false);
   });
 
+  it('keeps uploaded sources when the primary request text is empty', () => {
+    const storage = memoryStorage();
+    const state: PersistedState = {
+      version: 1,
+      text: '',
+      result: null,
+      workspace: null,
+      sourceDocuments: [{ id: 'source-1', name: 'Client chat', kind: 'txt', text: 'A detailed project request.' }],
+    };
+
+    savePersistedState(state, storage);
+    expect(loadPersistedState(storage)).toEqual(state);
+  });
+
   it('ignores corrupted storage content instead of throwing', () => {
     const storage = memoryStorage();
     storage.data.set(STORAGE_KEY, '{broken json');

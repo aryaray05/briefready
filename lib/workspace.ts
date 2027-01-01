@@ -622,6 +622,9 @@ export function isBriefField(raw: unknown): raw is BriefField {
     if (typeof e.id !== 'string' || typeof e.quote !== 'string' || typeof e.sentence !== 'string') return false;
     if (typeof e.reason !== 'string' || typeof e.value !== 'string') return false;
     if (typeof e.start !== 'number' || typeof e.end !== 'number') return false;
+    if (e.sourceName !== undefined && (typeof e.sourceName !== 'string' || e.sourceName.length > 120)) return false;
+    if (e.sourceId !== undefined && (typeof e.sourceId !== 'string' || e.sourceId.length > 100)) return false;
+    if (e.location !== undefined && (typeof e.location !== 'string' || e.location.length > 120)) return false;
     if (typeof e.state !== 'string' || !EVIDENCE_STATES.has(e.state)) return false;
     if (e.source !== 'ai' && e.source !== 'rules' && e.source !== 'client') return false;
     if (!Array.isArray(e.flags)) return false;

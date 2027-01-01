@@ -17,6 +17,13 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '@/lib/constants';
 import { analyze } from '@/lib/client-analysis';
+import { analyzeSources, sourceInputSignature } from '@/lib/multi-source';
+import {
+  MAX_SOURCE_DOCUMENTS,
+  MAX_SOURCE_TEXT_CHARS,
+  readUploadedSource,
+  type SourceDocument,
+} from '@/lib/source-documents';
 import {
   CLIENT_LINK_PREFIX,
   buildClientReplyAnalysisText,
@@ -81,6 +88,7 @@ interface WorkspaceState extends QuestionSyncState {
   changeLog?: ChangeLogEntry[];
   clientNotes?: string[];
   replyDecisions?: Record<string, 'accepted' | 'rejected'>;
+  sourceSignature?: string;
 }
 
 type ShareRoute =
@@ -116,6 +124,9 @@ function clientReplyDecisionKey(replyId: string, itemId: string): string {
 export function BriefReadyApp() {
   const [phase, setPhase] = useState<Phase>('input');
   const [text, setText] = useState('');
+  const [sourceName, setSourceName] = useState('Client request');
+  const [clientName, setClientName] = useState('');
+  const [sourceDocuments, setSourceDocuments] = useState<SourceDocument[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
@@ -164,6 +175,9 @@ export function BriefReadyApp() {
     const saved = loadPersistedState();
     if (saved) {
       setText(saved.text || (saved.result ? saved.result.originalText : ''));
+      setSourceName(saved.sourceName ?? 'Client request');
+      setClientName(saved.clientName ?? '');
+      setSourceDocuments(saved.sourceDocuments ?? []);
       if (saved.result && saved.workspace) {
         setResult(saved.result);
         setWorkspace({
@@ -182,8 +196,8 @@ export function BriefReadyApp() {
   // Save the request and review in this browser whenever they change (after restore).
   useEffect(() => {
     if (!hydrated) return;
-    savePersistedState({ version: 1, text, result, workspace });
-  }, [hydrated, text, result, workspace]);
+    savePersistedState({ version: 1, text, result, workspace, sourceName, clientName, sourceDocuments });
+  }, [hydrated, text, result, workspace, sourceName, clientName, sourceDocuments]);
 
   useEffect(() => {
     if (shareRoute?.type !== 'reply' || !hydrated || !workspace || workspace.clientRequestId !== shareRoute.payload.id) {
@@ -239,12 +253,21 @@ export function BriefReadyApp() {
     if (inFlightRef.current) return;
 
     const trimmed = text.trim();
-    if (trimmed.length < MIN_REQUEST_CHARS) {
+    const sourceLength = text.length + sourceDocuments.reduce((sum, source) => sum + source.text.length, 0);
+    if (sourceLength < MIN_REQUEST_CHARS) {
       setError(`Paste a little more detail — at least ${MIN_REQUEST_CHARS} characters.`);
       return;
     }
     if (text.length > MAX_REQUEST_CHARS) {
       setError(`Requests are limited to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters.`);
+      return;
+    }
+    if (sourceLength > MAX_SOURCE_TEXT_CHARS) {
+      setError(`Combined source text is limited to ${MAX_SOURCE_TEXT_CHARS.toLocaleString('en-US')} characters.`);
+      return;
+    }
+    if (sourceDocuments.length + 1 > MAX_SOURCE_DOCUMENTS) {
+      setError(`Use up to ${MAX_SOURCE_DOCUMENTS} named sources in one review.`);
       return;
     }
 
@@ -257,10 +280,16 @@ export function BriefReadyApp() {
     const timeout = setTimeout(() => controller.abort(), 35_000);
 
     try {
-      const analysis = await analyze(trimmed, controller.signal);
-      if (!isAnalysisResult(analysis)) {
-        throw new Error('The analyzer sent back an unexpected response. Please try again.');
-      }
+      const inputSources: SourceDocument[] = [
+        { id: 'primary-source', name: sourceName.trim() || 'Client request', kind: 'text', text, clientName },
+        ...sourceDocuments,
+      ];
+      const analysis = await analyzeSources(inputSources, async (requestText) => {
+        const raw = await analyze(requestText, controller.signal);
+        if (!isAnalysisResult(raw)) throw new Error('The analyzer sent back an unexpected response. Please try again.');
+        return raw;
+      });
+      const signature = sourceInputSignature(text, sourceName, clientName, sourceDocuments);
 
       setResult(analysis);
       setWorkspace({
@@ -271,6 +300,7 @@ export function BriefReadyApp() {
         changeLog: [],
         clientNotes: [],
         replyDecisions: {},
+        sourceSignature: signature,
       });
       setPhase('review');
       window.scrollTo({ top: 0 });
@@ -291,14 +321,14 @@ export function BriefReadyApp() {
       clearTimeout(timeout);
       inFlightRef.current = false;
     }
-  }, [text]);
+  }, [text, sourceName, clientName, sourceDocuments]);
 
   /** Re-analyzing replaces any existing review; ask first when it has edits. */
   const handleAnalyze = useCallback(() => {
     if (inFlightRef.current) return;
 
-    const trimmed = text.trim();
-    if (trimmed.length < MIN_REQUEST_CHARS) {
+    const sourceLength = text.length + sourceDocuments.reduce((sum, source) => sum + source.text.length, 0);
+    if (sourceLength < MIN_REQUEST_CHARS) {
       setError(`Paste a little more detail — at least ${MIN_REQUEST_CHARS} characters.`);
       return;
     }
@@ -306,12 +336,20 @@ export function BriefReadyApp() {
       setError(`Requests are limited to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters.`);
       return;
     }
+    if (sourceLength > MAX_SOURCE_TEXT_CHARS) {
+      setError(`Combined source text is limited to ${MAX_SOURCE_TEXT_CHARS.toLocaleString('en-US')} characters.`);
+      return;
+    }
+    if (sourceDocuments.length + 1 > MAX_SOURCE_DOCUMENTS) {
+      setError(`Use up to ${MAX_SOURCE_DOCUMENTS} named sources in one review.`);
+      return;
+    }
     if (hasEditedReview) {
       setPendingReplace('analyze');
       return;
     }
     void runAnalyze();
-  }, [text, hasEditedReview, runAnalyze]);
+  }, [text, sourceDocuments, hasEditedReview, runAnalyze]);
 
   const applyField = useCallback(
     (key: FieldKey, updater: (field: EditableField) => EditableField, logChange = true) => {
@@ -556,10 +594,36 @@ export function BriefReadyApp() {
     window.scrollTo({ top: 0 });
   }, [result, workspace]);
 
+  const handleAddTextSource = useCallback(() => {
+    setSourceDocuments((current) => current.length + 1 >= MAX_SOURCE_DOCUMENTS ? current : [
+      ...current,
+      {
+        id: makeId('source'),
+        name: `Source ${current.length + 2}`,
+        kind: 'text',
+        text: '',
+      },
+    ]);
+  }, []);
+
+  const handleUploadSources = useCallback(async (files: File[]) => {
+    if (files.length + sourceDocuments.length + 1 > MAX_SOURCE_DOCUMENTS) {
+      throw new Error(`Use up to ${MAX_SOURCE_DOCUMENTS} named sources in one review.`);
+    }
+    const added: SourceDocument[] = [];
+    for (const file of files) added.push(await readUploadedSource(file));
+    setSourceDocuments((current) => current.length + added.length + 1 > MAX_SOURCE_DOCUMENTS
+      ? current
+      : [...current, ...added]);
+  }, [sourceDocuments.length]);
+
   const clearToNewRequest = useCallback(() => {
     setPendingReplace(null);
     setPhase('input');
     setText('');
+    setSourceName('Client request');
+    setClientName('');
+    setSourceDocuments([]);
     setError(null);
     setResult(null);
     setWorkspace(null);
@@ -597,7 +661,13 @@ export function BriefReadyApp() {
   }, []);
 
   const hasExistingReview = Boolean(result && workspace);
-  const canReturnToReview = Boolean(hasExistingReview && result && text.trim() === result.originalText);
+  const currentSourceSignature = sourceInputSignature(text, sourceName, clientName, sourceDocuments);
+  const canReturnToReview = Boolean(
+    hasExistingReview && result && workspace &&
+    (workspace.sourceSignature
+      ? currentSourceSignature === workspace.sourceSignature
+      : text.trim() === result.originalText)
+  );
   const inReview = phase === 'review' && result !== null && workspace !== null;
   const matchingReply = shareRoute?.type === 'reply' && workspace?.clientRequestId === shareRoute.payload.id;
   const clientReplyItems = matchingReply && classifiedReply?.replyId === shareRoute.payload.id
@@ -750,6 +820,9 @@ export function BriefReadyApp() {
           onAnalyze={handleAnalyze}
           onUseExample={(value) => {
             setText(value);
+            setSourceName('Client request');
+            setClientName('');
+            setSourceDocuments([]);
             setError(null);
           }}
           loading={phase === 'analyzing'}
@@ -758,6 +831,14 @@ export function BriefReadyApp() {
           hasExistingReview={hasExistingReview}
           canReturnToReview={canReturnToReview}
           onReturnToReview={handleReturnToReview}
+          sourceName={sourceName}
+          onSourceNameChange={setSourceName}
+          clientName={clientName}
+          onClientNameChange={setClientName}
+          sources={sourceDocuments}
+          onSourcesChange={setSourceDocuments}
+          onAddTextSource={handleAddTextSource}
+          onUploadSources={handleUploadSources}
         />
       )}
 
