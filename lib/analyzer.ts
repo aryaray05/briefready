@@ -83,7 +83,7 @@ const SOMETHING_LIKE_RE =
 // Well-known product words that count as features even without a trigger verb
 // ("Login is required", "No payment gateway", "shayad online payment bhi chahiye").
 const STANDALONE_FEATURE_RE =
-  /\b(?:online\s+payments?|payment\s+gateways?|UPI|sign[-\s]?up|log[-\s]?in|login|checkout|shopping\s+cart|contact\s+forms?|booking\s+forms?|enquiry\s+forms?|reservation\s+forms?|push\s+notifications?|live\s+chat|whatsapp\s+integration|newsletter|admin\s+panel|admin\s+dashboard|multi[-\s]?language|subscriptions?|coupons?|loyalty\s+program(?:me)?|snow\s+effects?)\b/gi;
+  /\b(?:online\s+payments?|payment\s+gateways?|UPI|sign[-\s]?up|log[-\s]?in|login|checkout|shopping\s+cart|contact\s+forms?|booking\s+forms?|enquiry\s+forms?|reservation\s+forms?|push\s+notifications?|live\s+chat|whatsapp\s+integration|newsletter|admin\s+panel|admin\s+dashboard|multi[-\s]?language|subscriptions?|coupons?|loyalty\s+program(?:me)?)\b/gi;
 
 // "logo" is only a deliverable when the client asks for one — not when they
 // mention an existing logo they will send as an asset.
@@ -127,14 +127,14 @@ const CLIENT_WRITES_RE =
   /\b(?:we|i)(?:['’]?ll|\s+will|\s+can|\s+shall)?\s+(?:write|draft|create|prepare)\s+(?:the\s+|our\s+|a\s+)?(?:copy|content|text)\b[^.;!?\n]*/gi;
 
 const STYLE_HINT_RE =
-  /\b(?:modern|simple|premium|clean|minimal(?:ist)?|professional|elegant|sleek|beautiful|nice|pretty|attractive|engaging|user[- ]friendly|intuitive|seamless|stunning|classy|luxur(?:y|ious)|high[- ]end|cutting[- ]edge|innovative|creative|fresh|vibrant|playful|bold|corporate|cool|polished|slick|gorgeous|amazing|world[- ]class|state[- ]of[- ]the[- ]art|eye[- ]catching|appealing|upscale|rustic|artisanal|memorable|timeless|sophisticated|funky|trendy|aesthetic|awesome|great|good|like\s+\w|colou?rs?|red|orange|yellow|green|blue|purple|violet|pink|white|black|gray|grey|brown|beige|gold|silver|teal|cyan|magenta|navy|maroon|coral|cream|lavender|indigo|turquoise)\b/i;
+  /\b(?:modern|simple|premium|clean|minimal(?:ist)?|professional|elegant|sleek|beautiful|nice|pretty|attractive|engaging|user[- ]friendly|intuitive|seamless|stunning|classy|luxur(?:y|ious)|high[- ]end|cutting[- ]edge|innovative|creative|fresh|vibrant|playful|bold|corporate|cool|polished|slick|gorgeous|amazing|world[- ]class|state[- ]of[- ]the[- ]art|eye[- ]catching|appealing|upscale|rustic|artisanal|memorable|timeless|sophisticated|funky|trendy|aesthetic|awesome|great|good|like\s+\w|colou?rs?)\b/i;
 
 const STYLE_WORD = '(?:modern|clean|simple|minimal(?:ist)?|professional|elegant|sleek|beautiful|nice|playful|bold|vibrant|premium|luxur(?:y|ious)|funky|trendy|rustic|corporate|cool|fresh|calm|warm|dark|bright|minimalistic)';
 
 const DATE_PREFIX = '(?:(?:by|before|until|no\\s+later\\s+than|due(?:\\s+on)?|on|for)\\s+)?';
 
 const DATE_RE = new RegExp(
-  `\\b${DATE_PREFIX}(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})(?:\\s+\\d{2,4})?|(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})\\b`,
+  `\\b${DATE_PREFIX}(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\s+\\d{2,4}|(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})\\b`,
   'gi'
 );
 
@@ -170,8 +170,6 @@ const BUDGET_EXPLICIT_RE = new RegExp(
   `\\b(?:budget|price|spend|pay|paying|quote|fee)(?:\\s+range)?(?:\\s*(?:is|are|of|:))?\\s*(?:around|about|roughly|approximately|approx\\.?|lagbhag|lag\\s+bhag)?\\s*(?:a\\s+)?(?:between\\s+)?${RANGE}`,
   'gi'
 );
-const BUDGET_PLAIN_AMOUNT_RE =
-  /\b(?:budget|price|spend|pay|paying|quote|fee)(?:\s+range)?\s*(?:is|are|of|:)?\s*(?:₹|Rs\.?|\$|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\b/gi;
 const BUDGET_RANGE_RE = new RegExp(
   `(?<![\\w])(?:between\\s+)?${AMOUNT}\\s*(?:-|–|—|\\bto\\b|\\band\\b)\\s*${AMOUNT}(?![\\w])`,
   'gi'
@@ -378,26 +376,11 @@ function budgetKeysFromText(text: string): string[] {
 
 function looksLikeProductPrice(text: string, start: number, end: number): boolean {
   const after = text.slice(end, end + 48);
-  const before = text.slice(Math.max(0, start - 80), start);
-  const productCost = /\b(?:our|the|these|those)?\s*products?\s+(?:cost|costs|are priced at)\s*$/i.test(before);
-  const historicalSiteCost =
-    /\b(?:our|the)\s+(?:last|previous|prior|old)\s+(?:website|web\s+site|site|project)\s+cost(?:\s+us)?\s*$/i.test(before);
-  return (
-    PRODUCT_PRICE_AFTER_RE.test(after) ||
-    PRODUCT_NOUN_AFTER_RE.test(after) ||
-    PRODUCT_PRICE_QUOTE_RE.test(text.slice(start, end)) ||
-    productCost ||
-    historicalSiteCost
-  );
+  return PRODUCT_PRICE_AFTER_RE.test(after) || PRODUCT_NOUN_AFTER_RE.test(after);
 }
 
 function hasDeadlineCue(quote: string, sentence: string): boolean {
-  return (
-    DEADLINE_CUE_RE.test(quote) ||
-    DEADLINE_CUE_RE.test(sentence) ||
-    findAllUrgencyVague(quote).length > 0 ||
-    findAllUrgencyVague(sentence).length > 0
-  );
+  return DEADLINE_CUE_RE.test(quote) || DEADLINE_CUE_RE.test(sentence);
 }
 
 function hasBudgetCue(quote: string, sentence: string): boolean {
@@ -590,15 +573,6 @@ function extractStyle(text: string, add: (c: Candidate) => void) {
       add({ field: 'style', quote: tail, source: 'rules', startHint: m.index + m[0].indexOf(m[1]) });
     }
   }
-  // "Make the website pink and white" / "Use a blue and gold theme".
-  const colorDirectionRe =
-    /\b(?:make|keep|use|design)\s+(?:the\s+)?(?:website|site|design|theme|brand(?:ing)?)\s+([^.;!?\n]+)/gi;
-  for (const m of execAll(text, colorDirectionRe)) {
-    const tail = m[1].trim().replace(/[\s,;:–—-]+$/, '');
-    if (tail && tail.length <= 70 && STYLE_HINT_RE.test(tail)) {
-      add({ field: 'style', quote: tail, source: 'rules', startHint: m.index + m[0].indexOf(m[1]) });
-    }
-  }
 }
 
 function extractDeadline(text: string, add: (c: Candidate) => void) {
@@ -627,10 +601,6 @@ function extractBudget(text: string, add: (c: Candidate) => void) {
 
   for (const m of execAll(text, BUDGET_EXPLICIT_RE)) {
     addIfFree('budget', m[0].replace(/[\s,;:–—-]+$/, ''), m.index, m.index + m[0].length);
-  }
-  for (const m of execAll(text, BUDGET_PLAIN_AMOUNT_RE)) {
-    const quote = m[0].replace(/[\s,;:–—-]+$/, '');
-    addIfFree('budget', quote, m.index, m.index + quote.length);
   }
   for (const m of execAll(text, BUDGET_RAISE_RE)) {
     const end = m.index + m[0].length;
@@ -1041,7 +1011,7 @@ export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}):
     // 3. Product / unit prices are not budget evidence.
     if (
       c.field === 'budget' &&
-      looksLikeProductPrice(text, located.start, located.end)
+      (looksLikeProductPrice(text, located.start, located.end) || PRODUCT_PRICE_QUOTE_RE.test(located.quote))
     ) {
       continue;
     }
@@ -1091,16 +1061,6 @@ export function analyzeRequest(originalText: string, opts: AnalyzeOptions = {}):
         state = 'unclear';
         reason = 'Amount mentioned without a budget cue — confirm whether this is the budget.';
         if (!flags.includes('no budget cue')) flags.push('no budget cue');
-      }
-      if (
-        state === 'confirmed' &&
-        !hasCurrencyToken(located.quote) &&
-        /\b\d[\d,]*(?:\.\d+)?\b/.test(located.quote) &&
-        !/\b(?:k|m|thousand|million|lakhs?|lacs?|hazaar)\b/i.test(located.quote)
-      ) {
-        state = 'unclear';
-        reason = 'Budget amount has no currency — confirm which currency applies.';
-        if (!flags.includes('no currency')) flags.push('no currency');
       }
       if (
         /\bbudget\b/i.test(located.quote) &&

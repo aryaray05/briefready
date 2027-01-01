@@ -1,6 +1,5 @@
 node_modules/
 .next/
-.static-build/
 out/
 dist/
 coverage/
