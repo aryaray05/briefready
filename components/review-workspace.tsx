@@ -14,6 +14,7 @@ import {
 import { BriefTab } from '@/components/brief-tab';
 import { ChecklistTab } from '@/components/checklist-tab';
 import { ClientReplyReview, type ClientReplyDecision } from '@/components/client-reply-review';
+import { ScopeGuardPanel } from '@/components/scope-guard-panel';
 import { QuestionsTab } from '@/components/questions-tab';
 import { SourcePanel, type ActiveRange } from '@/components/source-panel';
 import { STATE_DOT } from '@/components/ui/state-badge';
@@ -27,6 +28,7 @@ import type {
   QuestionItem,
 } from '@/lib/types';
 import type { ClientReplyReviewItem } from '@/lib/client-clarification';
+import type { ScopeFollowupReport, ScopeVersionSnapshot } from '@/lib/scope-guard';
 import { cn } from '@/lib/utils';
 import {
   STATE_LABEL,
@@ -63,6 +65,10 @@ interface ReviewWorkspaceProps {
   replyError: string | null;
   onAcceptClientReply: (item: ClientReplyReviewItem) => void;
   onRejectClientReply: (item: ClientReplyReviewItem) => void;
+  scopeVersions: ScopeVersionSnapshot[];
+  onMarkAsAgreed: () => void;
+  onCheckFollowup: (text: string) => Promise<ScopeFollowupReport>;
+  onApproveFollowup: (report: ScopeFollowupReport) => void;
 }
 
 type TabKey = 'brief' | 'checklist' | 'questions';
@@ -95,6 +101,10 @@ export function ReviewWorkspace({
   replyError,
   onAcceptClientReply,
   onRejectClientReply,
+  scopeVersions,
+  onMarkAsAgreed,
+  onCheckFollowup,
+  onApproveFollowup,
 }: ReviewWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [activeRange, setActiveRange] = useState<ActiveRange | null>(null);
@@ -340,6 +350,13 @@ export function ReviewWorkspace({
           </div>
         </section>
       </div>
+
+      <ScopeGuardPanel
+        versions={scopeVersions}
+        onMarkAsAgreed={onMarkAsAgreed}
+        onCheckFollowup={onCheckFollowup}
+        onApprove={onApproveFollowup}
+      />
     </main>
   );
 }

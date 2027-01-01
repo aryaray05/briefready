@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRequest } from '../lib/analyzer';
+import { makeScopeVersionSnapshot } from '../lib/scope-guard';
 import type { AnalysisResult } from '../lib/types';
 import {
   STORAGE_KEY,
@@ -295,6 +296,24 @@ describe('Task 8 — storage adapter is defensive', () => {
 
     savePersistedState(state, storage);
     expect(loadPersistedState(storage)).toEqual(state);
+  });
+
+  it('saves validated Scope Guard versions and rejects malformed snapshots', () => {
+    const storage = memoryStorage();
+    const base = buildReview();
+    const snapshot = makeScopeVersionSnapshot(1, base.workspace.fields, [], TEST_NOW);
+    const state: PersistedState = {
+      version: 1,
+      text: BAKERY,
+      result: base.result,
+      workspace: { ...base.workspace, scopeVersions: [snapshot] },
+    };
+
+    savePersistedState(state, storage);
+    expect(loadPersistedState(storage)).toEqual(state);
+    const tampered = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as { workspace: Record<string, unknown> };
+    tampered.workspace.scopeVersions = [{ ...snapshot, fields: [{ key: 'budget', label: 'Budget', state: 'confirmed', value: '₹40,000' }] }];
+    expect(parsePersistedState(JSON.stringify(tampered))).toBeNull();
   });
 
   it('ignores corrupted storage content instead of throwing', () => {

@@ -1,4 +1,5 @@
 import type { AnalysisResult, ChangeLogEntry, ChecklistItem, QuestionItem } from './types';
+import type { ScopeVersionSnapshot } from './scope-guard';
 import { MAX_SOURCE_DOCUMENTS, isSourceDocument, type SourceDocument } from './source-documents';
 import { FIELD_KEYS } from './types';
 import {
@@ -28,6 +29,7 @@ export interface StoredWorkspace extends QuestionSyncState {
   clientNotes?: string[];
   replyDecisions?: Record<string, 'accepted' | 'rejected'>;
   sourceSignature?: string;
+  scopeVersions?: ScopeVersionSnapshot[];
 }
 
 export interface PersistedState {
@@ -93,6 +95,35 @@ function isChecklistItem(raw: unknown): raw is ChecklistItem {
   return true;
 }
 
+function isScopeVersionSnapshot(raw: unknown): raw is ScopeVersionSnapshot {
+  if (!raw || typeof raw !== 'object') return false;
+  const snapshot = raw as Record<string, unknown>;
+  if (snapshot.version !== 1 && snapshot.version !== 2) return false;
+  if (typeof snapshot.createdAt !== 'string' || snapshot.createdAt.length > 40) return false;
+  if (!Array.isArray(snapshot.fields) || snapshot.fields.length !== FIELD_KEYS.length) return false;
+  const seen = new Set<string>();
+  for (const rawField of snapshot.fields) {
+    if (!rawField || typeof rawField !== 'object') return false;
+    const field = rawField as Record<string, unknown>;
+    if (!isFieldKeyOrNull(field.key) || field.key === null || seen.has(field.key)) return false;
+    if (typeof field.label !== 'string' || field.label.length > 80) return false;
+    if (typeof field.state !== 'string' || !FIELD_STATES.has(field.state)) return false;
+    if (typeof field.value !== 'string' || field.value.length > 1000) return false;
+    seen.add(field.key);
+  }
+  if (seen.size !== FIELD_KEYS.length || !Array.isArray(snapshot.changeLog) || snapshot.changeLog.length > 100) return false;
+  return snapshot.changeLog.every((rawChange) => {
+    if (!rawChange || typeof rawChange !== 'object') return false;
+    const change = rawChange as Record<string, unknown>;
+    return (change.category === 'New' || change.category === 'Changed' || change.category === 'Contradicts') &&
+      isFieldKeyOrNull(change.fieldKey) && change.fieldKey !== null &&
+      typeof change.fieldLabel === 'string' && change.fieldLabel.length <= 80 &&
+      typeof change.quote === 'string' && change.quote.length <= 400 &&
+      typeof change.before === 'string' && change.before.length <= 500 &&
+      typeof change.after === 'string' && change.after.length <= 500;
+  });
+}
+
 function isQuestion(raw: unknown): raw is QuestionItem {
   if (!raw || typeof raw !== 'object') return false;
   const q = raw as Record<string, unknown>;
@@ -127,6 +158,11 @@ export function isStoredWorkspace(raw: unknown): raw is StoredWorkspace {
   if (w.clientNotes !== undefined && (!Array.isArray(w.clientNotes) || w.clientNotes.length > 30 || !w.clientNotes.every((note) => typeof note === 'string' && note.length <= 500))) return false;
   if (w.replyDecisions !== undefined && !isReplyDecisionMap(w.replyDecisions)) return false;
   if (w.sourceSignature !== undefined && (typeof w.sourceSignature !== 'string' || w.sourceSignature.length > 100)) return false;
+  if (w.scopeVersions !== undefined) {
+    if (!Array.isArray(w.scopeVersions) || w.scopeVersions.length > 2 || !w.scopeVersions.every(isScopeVersionSnapshot)) return false;
+    const versions = w.scopeVersions.map((version) => version.version);
+    if (new Set(versions).size !== versions.length || (versions.includes(2) && !versions.includes(1))) return false;
+  }
   return true;
 }
 

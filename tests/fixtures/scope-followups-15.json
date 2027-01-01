@@ -1,0 +1,17 @@
+[
+  { "id": "new-blog", "text": "Can you also add a blog?", "category": "New", "field": "features", "effect": "budget" },
+  { "id": "new-payments", "text": "Please add online payments too.", "category": "New", "field": "features", "effect": "budget" },
+  { "id": "new-booking", "text": "Add an appointment booking feature.", "category": "New", "field": "features", "effect": "budget" },
+  { "id": "remove-form", "text": "We do not need the contact form after all.", "category": "Contradicts", "field": "features" },
+  { "id": "remove-blog", "text": "Please remove the contact form from launch scope.", "category": "Contradicts", "field": "features" },
+  { "id": "budget-up", "text": "Please increase the project budget to ₹50,000.", "category": "Changed", "field": "budget", "effect": "budget" },
+  { "id": "budget-down", "text": "Our project budget is now ₹30,000.", "category": "Changed", "field": "budget", "effect": "budget" },
+  { "id": "date-change", "text": "Please launch by 1 April 2027.", "category": "Changed", "field": "deadline", "effect": "deadline" },
+  { "id": "earlier", "text": "Can you deliver one week earlier?", "category": "Changed", "field": "deadline", "effect": "deadline", "unclear": true },
+  { "id": "pages-change", "text": "Please make the website 7 pages.", "category": "Changed", "field": "pages" },
+  { "id": "budget-vague", "text": "Maybe around ₹50,000 might work.", "review": true, "effect": "budget" },
+  { "id": "deadline-vague", "text": "We would like it soon, perhaps next month.", "review": true, "effect": "deadline" },
+  { "id": "unclassified", "text": "Our founder is visiting next month.", "review": true },
+  { "id": "same-budget", "text": "The agreed budget remains ₹40,000.", "noChange": true },
+  { "id": "mixed", "text": "Can you also add a FAQ section, and our founder is visiting next month?", "category": "New", "field": "features", "effect": "budget", "review": true }
+]

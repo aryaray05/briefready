@@ -19,6 +19,13 @@ import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '@/lib/constants';
 import { analyze } from '@/lib/client-analysis';
 import { analyzeSources, sourceInputSignature } from '@/lib/multi-source';
 import {
+  analyzeScopeFollowup,
+  makeScopeVersionSnapshot,
+  type ScopeFollowupReport,
+  type ScopeVersionChange,
+  type ScopeVersionSnapshot,
+} from '@/lib/scope-guard';
+import {
   MAX_SOURCE_DOCUMENTS,
   MAX_SOURCE_TEXT_CHARS,
   readUploadedSource,
@@ -45,6 +52,7 @@ import type {
   AnalysisResult,
   ChangeLogEntry,
   ChecklistItem,
+  Evidence,
   FieldKey,
   FieldState,
   QuestionItem,
@@ -74,6 +82,7 @@ import {
   type EditableField,
   type QuestionSyncState,
 } from '@/lib/workspace';
+import { TO_BE_CONFIRMED } from '@/lib/values';
 
 type Phase = 'input' | 'analyzing' | 'review';
 
@@ -89,6 +98,7 @@ interface WorkspaceState extends QuestionSyncState {
   clientNotes?: string[];
   replyDecisions?: Record<string, 'accepted' | 'rejected'>;
   sourceSignature?: string;
+  scopeVersions?: ScopeVersionSnapshot[];
 }
 
 type ShareRoute =
@@ -186,6 +196,7 @@ export function BriefReadyApp() {
           changeLog: saved.workspace.changeLog ?? [],
           clientNotes: saved.workspace.clientNotes ?? [],
           replyDecisions: saved.workspace.replyDecisions ?? {},
+          scopeVersions: saved.workspace.scopeVersions ?? [],
         });
         setPhase('review');
       }
@@ -301,6 +312,7 @@ export function BriefReadyApp() {
         clientNotes: [],
         replyDecisions: {},
         sourceSignature: signature,
+        scopeVersions: [],
       });
       setPhase('review');
       window.scrollTo({ top: 0 });
@@ -455,6 +467,105 @@ export function BriefReadyApp() {
   const handleHistoryEnabledChange = useCallback((enabled: boolean) => {
     setWorkspace((current) => current ? { ...current, historyEnabled: enabled } : current);
   }, []);
+
+  const handleMarkAsAgreed = useCallback(() => {
+    setWorkspace((current) => {
+      if (!current || (current.scopeVersions ?? []).some((version) => version.version === 1)) return current;
+      const versionOne = makeScopeVersionSnapshot(1, current.fields);
+      return { ...current, scopeVersions: [versionOne, ...(current.scopeVersions ?? [])].sort((a, b) => a.version - b.version) };
+    });
+  }, []);
+
+  const handleCheckFollowup = useCallback(async (followupText: string): Promise<ScopeFollowupReport> => {
+    const versionOne = workspace?.scopeVersions?.find((version) => version.version === 1);
+    if (!versionOne) throw new Error('Mark the brief as agreed before checking a follow-up.');
+    return analyzeScopeFollowup(followupText, versionOne.fields, async (requestText) => {
+      const raw = await analyze(requestText);
+      if (!isAnalysisResult(raw)) throw new Error('The analyzer sent back an unexpected response. Please try again.');
+      return raw;
+    });
+  }, [workspace?.scopeVersions]);
+
+  const handleApproveFollowup = useCallback((report: ScopeFollowupReport) => {
+    if (!result || !workspace) return;
+    const scopeVersions = workspace.scopeVersions ?? [];
+    if (!scopeVersions.some((version) => version.version === 1) || scopeVersions.some((version) => version.version === 2)) return;
+
+    const sectionStart = result.originalText.length;
+    const heading = `${result.originalText.endsWith('\n') ? '\n' : '\n\n'}Client follow-up:\n`;
+    const evidenceStart = sectionStart + heading.length;
+    const appendedText = `${result.originalText}${heading}${report.text}`;
+    const nextFields = workspace.fields.map((field) => {
+      const changes = report.items.filter((item) => item.fieldKey === field.key);
+      if (changes.length === 0) return field;
+      const addedEvidence: Evidence[] = changes.flatMap((item) => {
+        if (!item.evidence) return [];
+        const conflicting = item.category !== 'New';
+        return [{
+          ...item.evidence,
+          id: `${item.fieldKey}:${evidenceStart + item.evidence.start}:${evidenceStart + item.evidence.end}:scope-v2`,
+          start: evidenceStart + item.evidence.start,
+          end: evidenceStart + item.evidence.end,
+          state: conflicting ? 'unclear' as const : item.evidence.state,
+          reason: conflicting ? 'Conflicts with the agreed version 1; confirm the scope change.' : item.reason,
+          flags: conflicting ? [...new Set([...item.evidence.flags, 'conflicting with version 1'])] : item.evidence.flags,
+          source: 'client' as const,
+          sourceName: 'Client follow-up',
+          sourceId: 'scope-followup-v2',
+          location: 'Follow-up message',
+        }];
+      });
+      const next = { ...field, evidence: [...field.evidence, ...addedEvidence], changedBy: 'client' as const };
+      const featureAdditions = changes.filter((item) => item.category === 'New' && item.fieldKey === 'features');
+      if (featureAdditions.length > 0 && field.key === 'features') {
+        const existing = field.state === 'confirmed' && field.value !== TO_BE_CONFIRMED ? field.value.split(/\s+\+\s+|\s+·\s+/) : [];
+        for (const item of featureAdditions) {
+          if (!existing.some((value) => value.toLocaleLowerCase() === item.value.toLocaleLowerCase())) existing.push(item.value);
+        }
+        next.state = 'confirmed';
+        next.value = existing.join(' + ');
+        next.draft = undefined;
+        next.why = 'Updated after approving a new feature in the client follow-up.';
+      }
+      for (const item of changes) {
+        if (item.category === 'New' && field.key !== 'features' && field.state === 'missing') {
+          next.state = item.state;
+          next.value = item.state === 'confirmed' ? item.value : TO_BE_CONFIRMED;
+          next.draft = undefined;
+          next.why = 'Updated after approving new information in the client follow-up.';
+        } else if (item.category !== 'New') {
+          next.state = 'unclear';
+          next.value = TO_BE_CONFIRMED;
+          next.draft = item.value === TO_BE_CONFIRMED ? undefined : item.value;
+          next.why = 'The client follow-up differs from version 1. Confirm the updated scope.';
+        }
+      }
+      return next;
+    });
+
+    const changes: ScopeVersionChange[] = report.items.map((item) => {
+      const before = workspace.fields.find((field) => field.key === item.fieldKey)!;
+      const after = nextFields.find((field) => field.key === item.fieldKey)!;
+      return {
+        category: item.category,
+        fieldKey: item.fieldKey,
+        fieldLabel: item.fieldLabel,
+        quote: item.quote,
+        before: fieldHistoryValue(before),
+        after: fieldHistoryValue(after),
+      };
+    });
+    const versionTwo = makeScopeVersionSnapshot(2, nextFields, changes);
+    const updatedWorkspace: WorkspaceState = {
+      ...workspace,
+      ...syncQuestions(workspace, nextFields),
+      fields: nextFields,
+      checklist: syncChecklist(workspace.checklist, workspace.fields, nextFields),
+      scopeVersions: [...scopeVersions, versionTwo],
+    };
+    setWorkspace(updatedWorkspace);
+    setResult({ ...result, originalText: appendedText });
+  }, [result, workspace]);
 
   const handleClientReplyDecision = useCallback((item: ClientReplyReviewItem, decision: 'accepted' | 'rejected') => {
     if (shareRoute?.type !== 'reply') return;
@@ -809,6 +920,10 @@ export function BriefReadyApp() {
           replyError={matchingReply ? replyError : null}
           onAcceptClientReply={handleAcceptClientReply}
           onRejectClientReply={handleRejectClientReply}
+          scopeVersions={workspace.scopeVersions ?? []}
+          onMarkAsAgreed={handleMarkAsAgreed}
+          onCheckFollowup={handleCheckFollowup}
+          onApproveFollowup={handleApproveFollowup}
         />
       ) : (
         <PasteScreen
