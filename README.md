@@ -2,7 +2,7 @@
 
 **Turn a vague client request into an evidence-backed brief, deliverables checklist and ranked client questions — before you quote or start work.**
 
-Built for **We Code Coders — Round 2: The Build**.
+Built for **We Code Coders — Round 2: The Build**. Round 3 improvements are developed on the `round3` branch.
 
 | | |
 | --- | --- |
@@ -12,13 +12,21 @@ Built for **We Code Coders — Round 2: The Build**.
 | **Round 2 project report (PDF)** | [`docs/BriefReady-Round2-Project-Report.pdf`](docs/BriefReady-Round2-Project-Report.pdf) |
 | **Team** | TechVanta — Arya Ray (AI Systems & Product Lead), Soumili Dey (Frontend & Backend Lead) |
 
-> **Two public links, same product.**
-> - The **GitHub Pages link** is the permanent, no-sign-in mirror. It is a static export of this same app (`gh-pages` branch) where the identical rules engine and Evidence Guard run locally in the browser. It is rules-only: no request leaves the page and the server-side AI adapter is not connected.
-> - The **tunnelmole link** is the Node production build of this repository, served from the project machine over a temporary public HTTPS tunnel. It exposes `POST /api/analyze` and `/api/health` (including the 20-per-minute rate limit), and is the link the API contract test ran against. It runs rules-only today because no Gemini key was available in the build environment. It stops working if the tunnel process or machine stops.
+> **Round 2 deployment notes.** The Pages URL is a static, rules-only build on `gh-pages`; the temporary tunnel URL is a Node build with `/api/analyze` and `/api/health`. Those public builds predate the Round 3 work on this branch. Round 3 checks below ran against the local production and static builds. The Pages URL will receive these changes after a publish request.
 >
-> If either link is unavailable, run `npm ci && npm run build && npm run start` and open `http://localhost:3000` — every feature works with no environment variables.
+> To try this branch locally, run `npm ci && npm run build && npm run start` and open `http://localhost:3000` — no environment variables are needed.
 
-Also in `docs/`: [Round 2 submission answers](docs/ROUND2-SUBMISSION.md) · [How the static mirror was built](docs/static-mirror.md) · [Round 2 project report (PDF)](docs/BriefReady-Round2-Project-Report.pdf).
+Also in `docs/`: [Round 3 notes](docs/ROUND3-NOTES.md) · [Round 2 submission answers](docs/ROUND2-SUBMISSION.md) · [How the static mirror was built](docs/static-mirror.md) · [Round 2 project report (PDF)](docs/BriefReady-Round2-Project-Report.pdf).
+
+## Round 3 status
+
+The `round3` branch now includes the Client Clarification Loop, named multi-source analysis and Scope Guard. The GitHub Pages link above is still the previously published build; these branch changes are waiting for a publish request.
+
+- **Client Clarification Loop:** share open questions and confirmed lines, collect a no-sign-in reply, and accept or reject each response.
+- **Multiple sources:** paste or upload up to 10 named text, PDF or DOCX sources. WhatsApp exports are filtered to the selected client, and evidence keeps its source and location.
+- **Scope Guard:** save agreed version 1, check a follow-up against it, review new/changed/contradictory details, and approve version 2 while retaining version 1.
+
+All three features use the shared `analyze()` helper, so they work in both the server build and the static GitHub Pages build.
 
 ![BriefReady review workspace](docs/screenshots/04-review-evidence-highlight.png)
 
@@ -32,10 +40,13 @@ Paste a client's message (10–8,000 characters). BriefReady reads it and return
 - **A read-only mirror of the original request** with flagged wording highlighted: hedges (including Hindi hedges such as *shayad*, *lagbhag*, *thoda*), vague wording (`modern`, `simple and premium`…), urgency without a calendar date (`ASAP`), and reference examples (`something like X`). Clicking a quote in the brief highlights the exact source sentence — clicking a flagged word highlights it too.
 - **A deliverables checklist** — one row per product, page, feature or asset named in the brief (commas and `+` split lists), with unclear items marked **(to confirm)** and no budget, deadline, audience or sign-off filler. Empty briefs ask you to confirm what is being delivered. Tick items off, edit inline, add your own; brief edits flow through unless you have customised a line.
 - **Ranked client questions** ordered by impact, with the top three marked **Ask first**. They stay in step with the brief: resolving a field removes its automatic question, reopening the field brings it back, and your own edits, removals and custom questions are kept. **Send on WhatsApp** and **Send email** share a short greeting plus the top three current questions.
+- **Client Clarification Loop** — create a URL-hash link with open questions and confirmed lines. Clients answer on a phone without signing in; review each reply beside the current value and accept or reject it. Client changes can be recorded in optional history.
+- **Named multi-source analysis** — combine pasted text, `.txt`, `.pdf` and `.docx` sources. WhatsApp timestamps and system lines are removed, only the selected client's messages count, and every quote shows its source and page, paragraph or message date. Different budgets, dates, page counts and wanted/refused features are marked as conflicts.
+- **Scope Guard** — mark the current brief as agreed version 1, compare a client follow-up, review New/Changed/Contradicts items and any unclassified text, then approve version 2. The change-request draft can be copied or opened in WhatsApp or email; price and delivery-date effects stay visible.
 - **Copy-ready hand-off** — **Copy brief** produces a clean, client-sendable message: one line per field (`Label: value`), the client's quote for confirmed and unclear items, then the original request quoted; no internal reasons, scores or labels. **Copy full pack** adds the deliverables checklist and the client questions. Checklist and questions can also be copied on their own.
-- **Saved only in this browser** — the request and review are saved in `localStorage` and restored after a reload. **New request** and re-analysing an edited review ask before replacing your edits. The landing screen says so plainly, and keeps the note that the text is sent to the server and, when an AI key is configured, to Google's Gemini API for quote extraction only.
+- **Saved only in this browser** — request, review, named sources and Scope Guard versions are saved in `localStorage` and restored after a reload. **New request** and re-analysing an edited review ask before replacing your edits. The landing screen says so plainly, and keeps the note that the text is sent to the server and, when an AI key is configured, to Google's Gemini API for quote extraction only.
 
-The whole workflow — **Paste → Inspect → Confirm → Edit → Ask** — works end-to-end with **no sign-in, no walkthrough and no server-side storage**.
+The whole workflow — **Paste → Inspect → Confirm → Edit → Ask → Agree → Check follow-up → Approve** — works end-to-end with **no sign-in, no database and no server-side storage**.
 
 ### Screenshots
 
@@ -46,6 +57,10 @@ The whole workflow — **Paste → Inspect → Confirm → Edit → Ask** — wo
 | ![Deliverables checklist](docs/screenshots/06-review-checklist.png) | ![Questions](docs/screenshots/07-review-questions.png) |
 | **Mobile (390 px)** | **Mobile review** |
 | ![Mobile landing](docs/screenshots/08-mobile-landing.png) | ![Mobile review](docs/screenshots/09-mobile-review.png) |
+| **Named sources** | **Scope Guard review** |
+| ![Named source entry](docs/screenshots/10-named-sources.png) | ![Scope Guard follow-up](docs/screenshots/11-scope-guard-review.png) |
+| **Approved version 2** | |
+| ![Scope Guard version 2](docs/screenshots/12-scope-guard-version2.png) | |
 
 ## The trust model: “The model suggests. Our code decides.”
 
@@ -90,8 +105,10 @@ No API key is required to use or evaluate the app.
 - Responsive from 390 px mobile to wide desktop with no horizontal overflow: on phones the brief comes before the source panel, which is collapsed until opened with “Show original request” or by tapping a quote; the mobile header keeps edit, new-request and copy-pack actions.
 - Inter + JetBrains Mono loaded from Google Fonts with system fallbacks (the layout still works if the font request is blocked), plus metadata, Open Graph/Twitter tags and favicon.
 
-**Explicitly out of scope (as in the Round 1 plan)**
-- Accounts, file uploads, payments, CRM/email integrations, auto-sending messages and server-side brief history. Nothing is stored on the server; the current request and review are saved only in this browser (`localStorage`) so a reload keeps them.
+**Current limits**
+- Scanned PDFs do not have OCR; upload a PDF with selectable text or use its text/DOCX source.
+- Scope Guard currently supports the first agreed version and one approved version 2. It conservatively sends unclear or unclassified wording to **Needs your review**; it does not interpret every possible paraphrase.
+- No accounts, database, payments, CRM/email integrations or auto-sending. Everything is saved only in this browser (`localStorage`).
 
 ## Tech stack
 
@@ -100,6 +117,7 @@ No API key is required to use or evaluate the app.
 | Framework | Next.js 16.5.3 (App Router, Turbopack), React 19.3.1, TypeScript 7.1.2 |
 | Styling | Tailwind CSS v4.3.5 (CSS-first `@theme` tokens), `class-variance-authority`, `tailwind-merge`, `clsx`; no component-library CLI |
 | Validation | Zod 4.6.7 |
+| Browser document parsing | pdfjs-dist 6.5.438 and mammoth 1.13.1 (loaded only for matching uploads) |
 | AI (optional) | Gemini REST `generateContent` with structured JSON-only prompt; default `gemini-3.5-flash-lite`; no SDK dependency |
 | Icons | lucide-react 1.97.0 |
 | Tests | Vitest 5.1.2 (analysis, Evidence Guard, workspace logic, storage, Gemini adapter, rate limiter), Playwright 1.66.1 (browser E2E) |
@@ -108,7 +126,14 @@ No API key is required to use or evaluate the app.
 
 ```
 Browser (Next.js client)
-  ├─ localStorage (lib/storage.ts): request + review saved only in this browser; restored after mount
+  ├─ analyze() (lib/client-analysis.ts)
+  │     ├─ normal build → POST /api/analyze
+  │     └─ static build → analyzeRequest() in the browser
+  ├─ local source extraction (lib/source-documents.ts): TXT/PDF/DOCX + filtered WhatsApp messages
+  ├─ Scope Guard (lib/scope-guard.ts): follow-up review + local version snapshots
+  ├─ workspace state (lib/workspace.ts): editing, checklist, questions, share links + exporters
+  └─ localStorage (lib/storage.ts): request, sources, review + versions; restored after mount
+Server (normal Node build only)
   └─ POST /api/analyze  { text }
         ├─ Zod validation (10..8000 chars) → 400 JSON on invalid input (not counted)
         ├─ rate limit (lib/rate-limit.ts): 20 analyses / minute / IP → 429 JSON + Retry-After
@@ -116,12 +141,10 @@ Browser (Next.js client)
         │     returns only [{ field, quote }]; state/value never trusted or used
         ├─ rules engine (lib/analyzer.ts): field patterns, dates, currency, hedges, vague terms
         ├─ Evidence Guard (lib/analyzer.ts): exact-span check → sentence check → code-decided state
-        └─ ranked questions (weight × state × priority gaps) → JSON (no-store)
-  └─ workspace state (lib/workspace.ts): editable fields, draft + Confirm, verdict, grouped brief,
-        deliverables checklist, synced questions, share links, copy exporters
+  └─ ranked questions (weight × state × priority gaps) → JSON (no-store)
 ```
 
-Key files: `app/api/analyze/route.ts` (API), `lib/analyzer.ts` (rules + Evidence Guard + question ranking), `lib/patterns.ts`, `lib/values.ts`, `lib/workspace.ts` (editing, checklist, questions, verdict, share links, copy exporters), `lib/storage.ts` (browser-only persistence), `lib/rate-limit.ts`, `lib/gemini.ts`, `components/briefready-app.tsx`, `components/ui/confirm-dialog.tsx` and the review/source/tab components.
+Key files: `app/api/analyze/route.ts` (API), `lib/analyzer.ts` (rules + Evidence Guard + question ranking), `lib/multi-source.ts` and `lib/source-documents.ts` (local source extraction and conflict detection), `lib/scope-guard.ts` (follow-up classification and version snapshots), `lib/workspace.ts` (editing, checklist, questions, verdict, share links, copy exporters), `lib/storage.ts` (browser-only persistence), `lib/rate-limit.ts`, `lib/gemini.ts`, `components/briefready-app.tsx`, `components/scope-guard-panel.tsx` and the review/source/tab components.
 
 ### Run locally
 
@@ -142,32 +165,33 @@ GEMINI_API_KEY=your_key_here
 GEMINI_MODEL=gemini-3.5-flash-lite   # optional; this is the default
 ```
 
-For the public links tested here, both deployments run **rules-only** because no Gemini key was available in the build environment. The Gemini path is covered with mocked tests; add a key on any Node host to enable it.
+The Round 2 public deployments ran **rules-only** because no Gemini key was available in their build environment. Round 3 local checks also used rules-only mode. The Gemini path is covered with mocked tests; add a key on any Node host to enable it.
 
-The `gh-pages` branch holds the static mirror. Both builds use `analyze()` from `lib/client-analysis.ts`: a normal Node build calls `POST /api/analyze`, while `npm run build:static` enables browser-side rules and exports under `basePath: '/briefready'`. The build script omits `app/api/` from a temporary source copy, so the API route remains available in the server build. Browser storage, share links and confirm-before-replace work identically in both builds. See [`docs/static-mirror.md`](docs/static-mirror.md) for details.
+The `gh-pages` branch holds the published static mirror. Both builds use `analyze()` from `lib/client-analysis.ts`: a normal Node build calls `POST /api/analyze`, while `npm run build:static` enables browser-side rules and exports under `basePath: '/briefready'`. The build script omits `app/api/` from a temporary source copy, so the API route remains available in the server build. Client links, local document parsing, Scope Guard and browser storage use the same browser-side paths in either build. See [`docs/static-mirror.md`](docs/static-mirror.md) for details.
 
 ### Tests
 
 ```bash
 npm run lint         # tsc --noEmit
-npm test             # vitest run  (99 tests, 6 files)
-npm run test:e2e     # Playwright against the local production build (needs Google Chrome)
-E2E_BASE_URL=https://your-deployment-url npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts tests/e2e/persistence.spec.ts tests/e2e/share.spec.ts
+npm test             # vitest run  (121 tests, 9 files)
+npm run test:e2e     # Playwright against the local production build (17 tests; needs Google Chrome)
+E2E_BASE_URL=https://your-deployment-url npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts tests/e2e/multi-source.spec.ts tests/e2e/persistence-scope-guard.spec.ts tests/e2e/persistence.spec.ts tests/e2e/share.spec.ts
 # static mirror (no API route there, so skip the API contract test):
-E2E_BASE_URL=https://aryaray05.github.io/briefready/ npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts tests/e2e/persistence.spec.ts tests/e2e/share.spec.ts --grep-invert "API contract"
+E2E_BASE_URL=https://aryaray05.github.io/briefready/ npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts tests/e2e/multi-source.spec.ts tests/e2e/persistence-scope-guard.spec.ts tests/e2e/persistence.spec.ts tests/e2e/share.spec.ts --grep-invert "API contract"
 ```
 
-Latest real results (31 Dec 2026):
+Latest real results (2 Jan 2027):
 
 | Check | Result |
 | --- | --- |
 | `tsc --noEmit` | pass |
 | `next build` | pass (`/` static, `/api/analyze` + `/api/health` dynamic) |
-| Vitest (`npm test`) | **99 / 99 tests pass** in 6 files: analyzer 10, evidence oracle 28, workspace 35, storage 12, Gemini adapter 7, rate limiter 7 |
+| `npm run build:static` | pass (static GitHub Pages files written to `out/`) |
+| Vitest (`npm test`) | **121 / 121 tests pass** in 9 files, including 15 labelled Scope Guard follow-ups and the 10-source conflict fixture |
 | Labelled evaluation set (`reports/evaluation.json`) | **10 requests, 44/44 expected gaps turned into ranked questions (100%), top-3 order matches expectations for all 10** |
-| Playwright browser E2E — local production build | **13 / 13 pass** (12 functional + 1 screenshot capture), 44.4 s |
-| Playwright browser E2E — full-stack server over public HTTPS tunnel, fresh browser contexts | **11 / 11 functional tests pass** (core, hedged, verdict, API contract, mobile, 5 persistence, share), 1.3 min |
-| Playwright browser E2E — GitHub Pages mirror, fresh browser contexts | **10 / 10 functional tests pass** (API contract skipped — no server route), 32.3 s |
+| Playwright browser E2E — local production build | **17 / 17 pass** (16 functional + 1 screenshot capture), 1.0 min |
+| Round 2 public tunnel E2E | Historical Round 2 result; Round 3 was not deployed to the tunnel. |
+| Round 2 GitHub Pages E2E | Historical Round 2 result; Round 3 was not deployed to `gh-pages`. |
 
 What the automated tests actually check:
 - **Evidence Guard oracle**: every piece of evidence is an exact span of the original request; nothing hedged, vague or without a real date/amount is ever `Confirmed`; unresolved fields carry no confirmed evidence.
@@ -177,9 +201,10 @@ What the automated tests actually check:
 - **Workspace logic**: question sync with field edits, draft + Confirm behaviour, grouped brief and clean client copy, deliverables checklist rows, verdict logic, clean brief/full-pack output, share message and URL encoding.
 - **Browser workflow**: example chip → analyze → verdict → evidence highlight → flag chips → label override/draft+Confirm/reset → checklist sync, tick and custom item → question order, edit, add, remove → WhatsApp/email share links → clipboard contents for brief/checklist/questions/pack → edit request/back → new request confirmation.
 - **Persistence**: request text saved and restored; edited review restored after reload; New request and re-analyze ask before replacing edits (cancel, Escape, confirm); saved copy removed on discard; privacy wording says “saved only in this browser” and keeps the Google note.
+- **Multi-source and Scope Guard**: a labelled 10-document fixture checks planted budget, date, page-count and feature conflicts with traceable quotes; a 15-case follow-up fixture checks New/Changed/Contradicts and review-needed language; browser tests cover upload, approval, version history, persistence and the 390 px layout.
 - **API contract and rate limit**: health check, 400s for short/long/wrong-type/malformed bodies, `no-store` header, verbatim evidence spans, `To be confirmed` placeholders; 20 requests allowed per minute per IP, the 21st returns a friendly 429 with `Retry-After`, another IP still has its own allowance, and invalid requests are rejected before counting.
 - **Mobile 390 px**: no horizontal overflow, brief before source, request collapsed and opened by tapping a quote, quote highlighting, copy pack, checklist edit, share links reachable and header edit action.
-- **Same flows on both public links**: the GitHub Pages mirror passes the core workflow, hedged-request, verdict, mobile, persistence and share tests; the tunnel server additionally passes the API contract test.
+- **Round 3 public checks**: not run; neither the public tunnel nor `gh-pages` has received the Round 3 branch.
 
 Not yet measured: the Round 1 target “4 of 5 testers finish without help” is a **usability target**, not a result — no moderated user test has been run yet. That remains open and is not claimed as achieved.
 
@@ -189,25 +214,20 @@ Not yet measured: the Round 1 target “4 of 5 testers finish without help” is
 - **UI components:** instead of generating shadcn/ui components via CLI, we wrote small accessible Tailwind primitives in `components/ui/` using `cva` — fewer dependencies and full control of the theme and keyboard behaviour.
 - **Two small additions during the build:** custom checklist items/questions, and an “Edit request” mode that keeps your current edits while you revise the wording and re-analyse.
 - **Gemini adapter:** implemented as a direct REST call with a strict JSON-only prompt and robust fallback reasons rather than via an SDK.
-- **Hosting:** the plan named Vercel-style server deployment. The code is ready for it (no database, one optional env var), but no managed-hosting account was available in the build environment. Instead there are two public links: a **permanent GitHub Pages mirror** (static export, analyzer runs in-browser, rules-only) and a **temporary HTTPS tunnel** to the Node production build on the build machine (real `/api/analyze` route). If the tunnel is down, the Pages mirror still works and the repo runs locally with two commands.
-- **AI extraction not live-tested:** no Gemini API key was available, so both public links demonstrate the rules-only path; AI quote verification is verified through mocked unit tests only.
+- **Historical Round 2 hosting:** a permanent GitHub Pages mirror (static export, rules-only) and a temporary HTTPS tunnel to the Node build were used for Round 2. Round 3 is tested locally and waits for a publish request.
+- **AI extraction not live-tested:** no Gemini API key was available, so Round 2 public builds and Round 3 local checks used rules-only mode; AI quote verification is covered by mocked unit tests.
 - **Round 2 review fixes (31 Dec 2026):** (1) deadline and budget evidence rules — cues, real calendar dates, past-date rejection, conflicts and a money guard; (2) money forms, product words, festival dates, “something like X” and Hindi hedges; (3) client questions stay in step with field edits; (4) Unclear/Missing fields use a draft input + Confirm, and label changes keep typed text; (5) grouped brief and a clean client-sendable Copy brief plus a full hand-off pack; (6) Deliverables checklist rebuilt as one row per deliverable; (7) quote-readiness verdict at the top, compact expandable field rows, the rules-only box reduced to one line, and a phones layout where the brief comes first and the request is collapsed; (8) request and review saved only in this browser with confirm-before-replace; (9) “Send on WhatsApp” and “Send email” for the top three current questions; (10) default model `gemini-3.5-flash-lite`, no `temperature`, and a 20-per-minute-per-IP limit on `/api/analyze` with the API key kept server-side.
 
-## Three major improvements planned for Round 3
+## Round 3 improvements delivered
 
-*Sharing the top three questions on WhatsApp and by email ships today; the client reply link below is still a Round 3 capability.*
-
-1. **Client Clarification Loop — from ranked questions to confirmed answers.**
-   Turn the question list into a shareable, no-sign-in client review link. The client answers the ranked questions (or edits a field); each answer arrives back as a new quoted source, Evidence Guard re-checks it, and the field can only move to Confirmed when the reply is specific (real date, real budget). Brief history and an audit trail of client vs freelancer edits are stored only when the freelancer opts in. *Why it matters:* it closes the loop between finding gaps and resolving them, cutting the back-and-forth. *Success measure:* on 10 seeded reviews, ≥80% of shared reviews receive at least one resolved gap, and no vague client reply is promoted to Confirmed.
-2. **Multi-source ingestion with conflict detection.**
-   Accept an email thread, chat export, PDF/DOCX proposal or statement of work alongside the original request. Each fact keeps its document, page/paragraph and verbatim quote. When two sources disagree (for example a $4,500 budget in an email and $6,000 in call notes), BriefReady marks the field **Unclear — conflicting sources** and generates a question quoting both sides instead of silently picking one. *Why it matters:* real client requirements live across several messages, and contradictions are where quotes go wrong. *Success measure:* detect every planted conflict across a 10-document labelled set and keep every quote traceable to its source location.
-3. **Scope Guard — change-order checks against the confirmed brief.**
-   After a brief is confirmed, paste any follow-up client message. BriefReady diffs it against the confirmed baseline, shows what is new, changed or contradictory, flags impact on budget, deadline and features, and drafts a change-order question (or an updated brief version) for the freelancer to approve. *Why it matters:* scope creep is the costly failure after the brief is signed off. *Success measure:* on 15 simulated follow-up messages, catch every planted scope change, flag every budget/deadline conflict, and produce zero false “no change” results on changed scope.
+1. **Client Clarification Loop.** Question links carry open questions and confirmed lines in the URL hash. Clients need no sign-in, answer date and budget with structured inputs, and return a reply link. Each reply is quoted and rechecked; the reviewer accepts or rejects it. Optional history shows who changed a field and when.
+2. **Multiple sources and conflict detection.** Up to 10 named text sources are analyzed together. `.txt`, `.pdf` and `.docx` files are parsed in the browser. WhatsApp messages are filtered by the selected client, and every evidence quote retains a source and page/paragraph/message location. Budget, deadline, page-count and wanted/refused feature conflicts become Unclear.
+3. **Scope Guard.** The agreed brief is saved as version 1. A follow-up is classified into New, Changed or Contradicts, with unresolved sentences listed under Needs your review. The change request asks about price and delivery date. Approval creates version 2 and a change log while version 1 remains viewable. The classifier is conservative and supports one approved version 2 per brief.
 
 ## AI tools and reuse disclosure
 
 - **AI coding assistant:** the implementation, tests, docs and report were built with an AI coding assistant (OpenCode) and reviewed/run by the team. No code was copied from other hackathon submissions.
-- **Runtime AI:** an optional Gemini model call is part of the product itself (quote suggestions only). The live deployments currently have no key configured, so they run rules-only.
+- **Runtime AI:** an optional Gemini model call is part of the product itself (quote suggestions only). The known public deployments had no key configured, and the Round 3 local checks also ran rules-only.
 - **Reuse:** no external UI templates or copied project code; open-source dependencies are listed in `package.json` and `package-lock.json`. The Round 1 concept, trust model and palette come from the team's own submitted Round 1 deck.
 - **Data:** the 10 labelled evaluation requests and all example prompts were written by the team for this project; no real client data is included.
 

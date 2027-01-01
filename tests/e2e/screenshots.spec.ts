@@ -76,6 +76,45 @@ test('capture product screenshots', async ({ browser }) => {
   await page.screenshot({ path: `${SHOTS}/07-review-questions.png` });
   await desktop.close();
 
+  // ---------- Named sources ----------
+  const sourcesContext = await browser.newContext({
+    viewport: { width: 1440, height: 960 },
+    deviceScaleFactor: 1,
+  });
+  const sourcesPage = await sourcesContext.newPage();
+  await sourcesPage.goto(BASE_URL);
+  await sourcesPage.locator('#client-request').fill('We need a 5-page website with a contact form and a launch date.');
+  await sourcesPage.getByTestId('add-pasted-source').click();
+  await sourcesPage.getByLabel('Source 2 name').fill('Email follow-up');
+  await sourcesPage.getByLabel('Text from Email follow-up').fill('The project budget is ₹40,000 and launch by 15 March 2027.');
+  const namedSources = sourcesPage.locator('section[aria-labelledby="named-sources-heading"]');
+  await namedSources.scrollIntoViewIfNeeded();
+  await namedSources.screenshot({ path: `${SHOTS}/10-named-sources.png` });
+  await sourcesContext.close();
+
+  // ---------- Scope Guard ----------
+  const scopeContext = await browser.newContext({
+    viewport: { width: 1440, height: 960 },
+    deviceScaleFactor: 1,
+    extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.200' },
+  });
+  const scopePage = await scopeContext.newPage();
+  await scopePage.goto(BASE_URL);
+  await scopePage.locator('#client-request').fill('We need a 5-page website with a contact form. The project budget is ₹40,000. Launch by 15 March 2027.');
+  await scopePage.getByTestId('analyze-button').click();
+  await scopePage.getByTestId('review-workspace').waitFor();
+  const scope = scopePage.getByTestId('scope-guard');
+  await scope.getByTestId('mark-as-agreed').click();
+  await scope.getByTestId('scope-followup-input').fill('Can you also add a blog and deliver one week earlier?');
+  await scope.getByTestId('check-followup').click();
+  await scope.getByTestId('scope-followup-report').waitFor();
+  await scope.scrollIntoViewIfNeeded();
+  await scope.screenshot({ path: `${SHOTS}/11-scope-guard-review.png` });
+  await scope.getByTestId('approve-followup').click();
+  await scope.getByTestId('view-version-2').click();
+  await scope.screenshot({ path: `${SHOTS}/12-scope-guard-version2.png` });
+  await scopeContext.close();
+
   // ---------- Mobile ----------
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },

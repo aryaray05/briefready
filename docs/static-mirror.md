@@ -9,6 +9,8 @@ The app uses one browser helper: `analyze()` in `lib/client-analysis.ts`. In a n
 
 The rules engine remains authoritative in either build. The static mirror has no API route and no network request is needed to analyze a brief. It still uses browser storage and the same responsive review workspace.
 
+Round 3 follows the same boundary. The Client Clarification Loop and Scope Guard use `analyze()` for client replies and follow-ups. Named source text is analyzed locally; PDF.js and Mammoth are dynamically loaded only when the user uploads a matching PDF or DOCX. Source extraction, WhatsApp filtering, source locations, conflicts, version snapshots and follow-up review do not need a server or database. Scanned PDFs without selectable text are not OCR'd.
+
 ## Build the mirror
 
 From this repository, run:
@@ -29,7 +31,7 @@ The Pages build uses `basePath: '/briefready'` and unoptimized images, selected 
 For a local production build, first run `npm run build && npm run start`, then in another terminal run `npm run test:e2e`. To check the live Pages mirror:
 
 ```bash
-E2E_BASE_URL=https://aryaray05.github.io/briefready/ npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts tests/e2e/persistence.spec.ts tests/e2e/share.spec.ts --grep-invert "API contract"
+E2E_BASE_URL=https://aryaray05.github.io/briefready/ npx playwright test tests/e2e/briefready.spec.ts tests/e2e/mobile.spec.ts tests/e2e/multi-source.spec.ts tests/e2e/persistence-scope-guard.spec.ts tests/e2e/persistence.spec.ts tests/e2e/share.spec.ts --grep-invert "API contract"
 ```
 
-The API contract and rate-limit tests belong to the server build; the static mirror does not expose those routes.
+The API contract and rate-limit tests belong to the server build; the static mirror does not expose those routes. The current public Pages URL still serves the prior published build. Run the checks above after publishing the `round3` static output to verify the public copy.
